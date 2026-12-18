@@ -1,0 +1,402 @@
+'use strict';
+/* ToDo Sync — Markdown <-> GitHub (Obsidian). ไม่มี backend, เก็บ Token ใน localStorage เท่านั้น */
+
+const FILES = [
+  { key: 'inbox',  name: 'Inbox.md',          label: 'Inbox',            icon: '📥', heading: 'กำลังดำเนินการ', desc: 'จดด่วน ยังไม่จัดหมวด' },
+  { key: 'urgent', name: 'งานเร่ง.md',        label: 'งานเร่ง',          icon: '🔥', heading: 'กำลังดำเนินการ', desc: 'งานเร่งด่วน' },
+  { key: 'main',   name: 'งานดำเนินการ.md',   label: 'งานดำเนินการ',     icon: '📌', heading: 'กำลังดำเนินการ', desc: 'งานหลักและงานติดตาม' },
+  { key: 'meet',   name: 'ประชุม.md',         label: 'ประชุม',           icon: '👥', heading: 'กำลังดำเนินการ', desc: 'งานจากการประชุมและเตรียมประชุม' },
+  { key: 'life',   name: 'ส่วนตัวและสวน.md',  label: 'ส่วนตัวและสวน',    icon: '🌿', heading: 'กำลังดำเนินการ', desc: 'ส่วนตัว การเงิน ครอบครัว สวนเพชรบุรี' },
+  { key: 'routine',name: 'งานประจำ.md',       label: 'งานประจำ',         icon: '🔁', heading: 'รายการงานประจำ', desc: 'รูทีนประจำวัน/สัปดาห์/เดือน' },
+  { key: 'done',   name: 'เสร็จแล้ว.md',      label: 'เสร็จแล้ว',        icon: '✅', heading: null,             desc: 'คลังงานที่ทำเสร็จแล้ว' },
+];
+const ACTIVE = FILES.filter(f => f.key !== 'done');
+const PRI = ['สูง', 'กลาง', 'ต่ำ'];
+const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+/* ---------- helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const dayNum = s => { const [y, m, d] = s.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+const diffDays = s => dayNum(s) - dayNum(today());
+const fileOf = k => FILES.find(f => f.key === k);
+const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+
+/* ---------- state ---------- */
+const load = (k, def) => { try { return Object.assign(def, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return def; } };
+let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto' });
+let store = load('todo.files', {});
+const defaultText = f => f.heading ? `## ${f.heading}\n` : `# ${f.label}\n`;
+FILES.forEach(f => { if (!store[f.key]) store[f.key] = { text: defaultText(f), sha: null, base: '', dirty: false }; });
+const saveSettings = () => localStorage.setItem('todo.settings', JSON.stringify(settings));
+const saveStore = () => localStorage.setItem('todo.files', JSON.stringify(store));
+
+let view = 'today', catKey = 'inbox';
+let flt = { q: '', person: '', pri: '' };
+let syncing = false, pending = false, syncErr = '', lastSync = localStorage.getItem('todo.lastSync') || '', syncTimer;
+
+/* ---------- Markdown parse / format ---------- */
+function parseTask(line, file, idx) {
+  const m = line.match(/^\s*- \[([ xX])\]\s*(.*)$/);
+  if (!m) return null;
+  const parts = m[2].split(' | ');
+  const t = { file, idx, raw: line, checked: m[1] !== ' ', title: parts[0].trim(), date: '', pri: '', person: '', note: '', done: '' };
+  for (let i = 1; i < parts.length; i++) {
+    const k = parts[i].trim().match(/^(📅|⚡\uFE0F?|👤|📝|✅)\s*([\s\S]*)$/u);
+    if (!k) continue;
+    const v = k[2].trim();
+    if (k[1] === '📝') { t.note = [v, ...parts.slice(i + 1)].join(' | ').trim(); break; }
+    if (k[1] === '📅') t.date = v;
+    else if (k[1] === '👤') t.person = v;
+    else if (k[1] === '✅') t.done = v;
+    else t.pri = v;
+  }
+  t.due = /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '';
+  if (!PRI.includes(t.pri)) t.pri = 'กลาง';
+  return t;
+}
+function fmtTask(t) {
+  const c = s => String(s || '').replace(/\s*[\r\n]+\s*/g, ' ').replace(/\s\|\s/g, ' / ').trim();
+  let s = `- [ ] ${c(t.title)}`;
+  if (t.due) s += ` | 📅 ${t.due}`;
+  s += ` | ⚡ ${PRI.includes(t.pri) ? t.pri : 'กลาง'}`;
+  if (c(t.person)) s += ` | 👤 ${c(t.person)}`;
+  if (c(t.note)) s += ` | 📝 ${c(t.note)}`;
+  return s;
+}
+const fmtDone = (title, date) => `- [x] ${String(title).replace(/\s\|\s/g, ' / ')} | ✅ ${date}`;
+function tasksOf(key) {
+  return store[key].text.split('\n').map((l, i) => parseTask(l, key, i)).filter(Boolean);
+}
+const allActive = () => ACTIVE.flatMap(f => tasksOf(f.key));
+
+function insertLine(lines, heading, line) {
+  if (heading) {
+    const h = lines.findIndex(l => /^##\s/.test(l) && l.includes(heading));
+    if (h < 0) {
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      lines.push('', '## ' + heading, line, '');
+      return;
+    }
+    let last = h;
+    for (let j = h + 1; j < lines.length && !/^#{1,2}\s/.test(lines[j]); j++) if (lines[j].trim()) last = j;
+    lines.splice(last + 1, 0, line);
+  } else {
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    lines.push(line, '');
+  }
+}
+function mutate(key, fn) {
+  const lines = store[key].text.split('\n');
+  fn(lines);
+  store[key].text = lines.join('\n');
+  store[key].dirty = true;
+}
+const removeAt = (t) => mutate(t.file, L => { if (L[t.idx] === t.raw) L.splice(t.idx, 1); else { const i = L.indexOf(t.raw); if (i >= 0) L.splice(i, 1); } });
+function changed() {
+  saveStore(); render(); updateStatus();
+  if (canSync()) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncAll(false), 1500); }
+}
+function addTask(key, data) { mutate(key, L => insertLine(L, fileOf(key).heading, fmtTask(data))); changed(); }
+function editTask(t, key, data) {
+  if (key === t.file) {
+    mutate(key, L => { const i = L[t.idx] === t.raw ? t.idx : L.indexOf(t.raw); if (i >= 0) L[i] = fmtTask(data); });
+  } else {
+    removeAt(t); mutate(key, L => insertLine(L, fileOf(key).heading, fmtTask(data)));
+  }
+  changed();
+}
+function completeTask(t) {
+  removeAt(t);
+  mutate('done', L => insertLine(L, null, fmtDone(t.title, today())));
+  changed(); toast('✅ ย้ายไป เสร็จแล้ว.md');
+}
+function deleteTask(t) { removeAt(t); changed(); }
+
+/* ---------- Rendering ---------- */
+function dateTag(t) {
+  if (!t.due) return t.date ? `<span class="tag">📅 ${esc(t.date)}</span>` : '';
+  const d = diffDays(t.due), [, m, dd] = t.due.split('-').map(Number);
+  const lbl = d < 0 ? `เกินกำหนด ${-d} วัน` : d === 0 ? 'วันนี้' : d === 1 ? 'พรุ่งนี้' : `${dd} ${MONTHS[m - 1]}`;
+  return `<span class="tag ${d < 0 ? 'red' : d === 0 ? 'blue' : ''}">📅 ${lbl}</span>`;
+}
+function taskCard(t, showCat) {
+  const isDone = t.file === 'done';
+  const late = !isDone && t.due && diffDays(t.due) < 0;
+  const pc = { 'สูง': 'red', 'กลาง': 'amber', 'ต่ำ': 'green' }[t.pri];
+  const meta = isDone
+    ? `<span class="tag green">✅ ${esc(t.done || '')}</span>`
+    : `${dateTag(t)}<span class="tag ${pc}">⚡ ${t.pri}</span>${t.person ? `<span class="tag">👤 ${esc(t.person)}</span>` : ''}${showCat ? `<span class="tag blue">${fileOf(t.file).icon} ${fileOf(t.file).label}</span>` : ''}`;
+  return `<div class="task p-${isDone ? '' : t.pri} ${late ? 'late' : ''}">
+    <button class="chk ${isDone ? 'on' : ''}" ${isDone ? '' : `data-act="done" data-id="${t.file}:${t.idx}"`} aria-label="เสร็จ">✓</button>
+    <div class="tbody" ${isDone ? '' : `data-act="edit" data-id="${t.file}:${t.idx}"`}>
+      <div class="ttl">${esc(t.title)}</div><div class="meta">${meta}</div>
+      ${t.note ? `<div class="note">📝 ${esc(t.note)}</div>` : ''}
+    </div>
+    ${isDone ? `<button class="del" data-act="del" data-id="${t.file}:${t.idx}" aria-label="ลบ">🗑</button>` : ''}
+  </div>`;
+}
+const section = (cls, title, arr, showCat = true) => arr.length
+  ? `<div class="sec ${cls}">${title} <i>${arr.length}</i></div><div class="list">${arr.map(t => taskCard(t, showCat)).join('')}</div>` : '';
+const byDue = (a, b) => (a.due || '').localeCompare(b.due || '') || PRI.indexOf(a.pri) - PRI.indexOf(b.pri);
+const empty = (icon, msg) => `<div class="empty"><b>${icon}</b>${msg}</div>`;
+
+function viewToday() {
+  const all = allActive().filter(t => t.due);
+  const late = all.filter(t => diffDays(t.due) < 0).sort(byDue);
+  const now = all.filter(t => diffDays(t.due) === 0).sort(byDue);
+  const soon = all.filter(t => { const d = diffDays(t.due); return d > 0 && d <= 7; }).sort(byDue);
+  const noDate = allActive().filter(t => !t.due).length;
+  let h = section('red', '⚠️ ค้างส่ง', late) + section('blue', '📅 วันนี้', now) + section('', '🗓 7 วันข้างหน้า', soon);
+  if (!h) h = empty('🎉', 'ไม่มีงานค้าง วันนี้ หรือใน 7 วันข้างหน้า');
+  if (noDate) h += `<p class="hint">ยังมีงานที่ไม่มีกำหนดอีก ${noDate} รายการ ดูได้ที่แท็บ “หมวดหมู่”</p>`;
+  return h;
+}
+function viewCats() {
+  const f = fileOf(catKey);
+  let arr = tasksOf(catKey);
+  arr = f.key === 'done' ? arr.reverse() : arr.sort(byDue);
+  const chips = FILES.map(x => `<button class="cat ${x.key === catKey ? 'on' : ''}" data-act="cat" data-id="${x.key}">${x.icon} ${x.label}<small>${tasksOf(x.key).length}</small></button>`).join('');
+  return `<div class="cats">${chips}</div><p class="desc">${f.desc} • <code>${esc(f.name)}</code></p>` +
+    (arr.length ? `<div class="list">${arr.map(t => taskCard(t, false)).join('')}</div>` : empty('📭', 'ยังไม่มีรายการ'));
+}
+function viewSearch() {
+  const people = [...new Set(allActive().map(t => t.person).filter(Boolean))].sort();
+  return `<div class="card">
+    <input type="text" id="q" placeholder="🔍 ค้นหาชื่องานหรือหมายเหตุ" value="${esc(flt.q)}">
+    <div class="row" style="margin-top:8px">
+      <select id="fp"><option value="">👤 ทุกคน</option>${people.map(p => `<option ${p === flt.person ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+      <select id="fr"><option value="">⚡ ทุกระดับ</option>${PRI.map(p => `<option ${p === flt.pri ? 'selected' : ''}>${p}</option>`).join('')}</select>
+    </div></div><div id="results">${searchResults()}</div>`;
+}
+function searchResults() {
+  const q = flt.q.trim().toLowerCase();
+  const arr = allActive().filter(t =>
+    (!q || (t.title + ' ' + t.note + ' ' + t.person).toLowerCase().includes(q)) &&
+    (!flt.person || t.person === flt.person) && (!flt.pri || t.pri === flt.pri)).sort(byDue);
+  return arr.length ? `<div class="list">${arr.map(t => taskCard(t, true)).join('')}</div>` : empty('🔎', 'ไม่พบรายการ');
+}
+function viewSettings() {
+  const s = settings;
+  return `<div class="card"><h3>🔗 GitHub</h3>
+    <label class="f">Repository (username/repo)</label><input type="text" id="s_repo" value="${esc(s.repo)}" placeholder="username/obsidian-vault" autocapitalize="off" autocorrect="off">
+    <div class="row"><div><label class="f">Branch</label><input type="text" id="s_branch" value="${esc(s.branch)}" autocapitalize="off"></div>
+    <div><label class="f">โฟลเดอร์</label><input type="text" id="s_folder" value="${esc(s.folder)}" autocapitalize="off"></div></div>
+    <label class="f">Personal Access Token</label><input type="password" id="s_token" value="${esc(s.token)}" placeholder="github_pat_..." autocomplete="off" autocapitalize="off">
+    <p class="hint">Token เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • ต้องมีสิทธิ์ Contents: Read and write</p>
+    <div class="acts"><button class="btn" data-act="saveSet">บันทึก</button><button class="btn sec2" data-act="test">ทดสอบ</button><button class="btn sec2" data-act="sync">Sync</button></div>
+    <p class="hint" id="testMsg"></p></div>
+  <div class="card"><h3>🎨 ธีม</h3><select id="s_theme"><option value="auto">ตามระบบ</option><option value="light">สว่าง (Light)</option><option value="dark">มืด (Dark)</option></select></div>
+  <div class="card"><h3>📤 Export Markdown</h3>
+    ${FILES.map(f => `<div class="fileRow"><span>${f.icon} ${esc(f.name)}</span><button class="btn sm sec2" data-act="copy" data-id="${f.key}">คัดลอก</button><button class="btn sm sec2" data-act="dl" data-id="${f.key}">ดาวน์โหลด</button></div>`).join('')}
+    <div class="acts"><button class="btn sec2" data-act="dlAll">ดาวน์โหลดทั้งหมด</button></div></div>
+  <div class="card"><h3>⚠️ ข้อมูลในเครื่อง</h3>
+    <p class="hint" style="margin-top:0">ล้างข้อมูลและ Token ในอุปกรณ์นี้ (ไฟล์บน GitHub ไม่ถูกลบ) • ซิงก์ล่าสุด: ${esc(lastSync || '-')}</p>
+    <button class="btn danger" data-act="reset">ล้างข้อมูลในเครื่อง</button></div>`;
+}
+const TITLES = { today: 'วันนี้ & ค้างส่ง', cats: 'หมวดหมู่', search: 'ค้นหา / กรอง', settings: 'ตั้งค่า' };
+const NAV = [['today', '📅', 'วันนี้'], ['cats', '🗂', 'หมวดหมู่'], ['search', '🔍', 'ค้นหา'], ['settings', '⚙️', 'ตั้งค่า']];
+function render() {
+  $('#title').textContent = TITLES[view];
+  const html = NAV.map(([k, i, l]) => `<button class="${k === view ? 'on' : ''}" data-act="nav" data-id="${k}"><span>${i}</span>${l}</button>`).join('');
+  $('#sideNav').innerHTML = html; $('#tabBar').innerHTML = html;
+  $('#view').innerHTML = { today: viewToday, cats: viewCats, search: viewSearch, settings: viewSettings }[view]();
+  if (view === 'settings') $('#s_theme').value = settings.theme;
+  $('#fab').style.display = view === 'settings' ? 'none' : '';
+}
+function updateStatus() {
+  const n = FILES.filter(f => store[f.key].dirty).length;
+  let txt, cls = '';
+  if (!settings.token || !settings.repo) { txt = n ? `Local • ${n} ไฟล์` : 'โหมด Local'; }
+  else if (syncing) { txt = 'กำลังซิงก์…'; cls = 'warn'; }
+  else if (syncErr) { txt = '⚠ ' + syncErr; cls = 'err'; }
+  else if (!navigator.onLine) { txt = 'ออฟไลน์' + (n ? ` • รอซิงก์ ${n}` : ''); cls = 'warn'; }
+  else if (n) { txt = `รอซิงก์ ${n}`; cls = 'warn'; }
+  else { txt = '✓ ซิงก์แล้ว'; cls = 'ok'; }
+  const st = $('#status'); st.textContent = txt; st.className = 'chip ' + cls;
+  $('#sideStatus').innerHTML = `<span class="chip ${cls}">${esc(txt)}</span>`;
+  $('#syncBtn').classList.toggle('spin', syncing);
+}
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function applyTheme() {
+  const dark = settings.theme === 'dark' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#12141c' : '#4f6ef7';
+}
+
+/* ---------- Task form ---------- */
+function openForm(t, defCat) {
+  const d = t || { title: '', due: '', pri: 'กลาง', person: '', note: '' };
+  const cat = t ? t.file : defCat;
+  $('#modal').innerHTML = `<form class="sheet" id="form">
+    <h2>${t ? 'แก้ไขงาน' : '➕ จดงานด่วน'}</h2>
+    <label class="f">ชื่องาน</label><input type="text" id="f_title" value="${esc(d.title)}" required placeholder="ต้องทำอะไร?">
+    <label class="f">หมวดหมู่</label><select id="f_cat">${ACTIVE.map(f => `<option value="${f.key}" ${f.key === cat ? 'selected' : ''}>${f.icon} ${f.label}</option>`).join('')}</select>
+    <label class="f">วันที่ครบกำหนด</label><input type="date" id="f_due" value="${esc(d.due)}">
+    <div class="quick"><button type="button" class="btn sm sec2" data-set="${today()}">วันนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(1)}">พรุ่งนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(7)}">+7 วัน</button><button type="button" class="btn sm sec2" data-set="">ไม่มี</button></div>
+    <label class="f">ความเร่งด่วน</label><div class="seg">${PRI.map(p => `<label><input type="radio" name="pri" value="${p}" ${p === d.pri ? 'checked' : ''}><span>${p}</span></label>`).join('')}</div>
+    <label class="f">ผู้เกี่ยวข้อง</label><input type="text" id="f_person" value="${esc(d.person)}" placeholder="ชื่อคน/หน่วยงาน (ถ้ามี)">
+    <label class="f">หมายเหตุ</label><textarea id="f_note">${esc(d.note)}</textarea>
+    <div class="acts">${t ? '<button type="button" class="btn danger" data-act="formDel">ลบ</button>' : ''}<button type="button" class="btn sec2" data-act="close">ยกเลิก</button><button class="btn">บันทึก</button></div>
+  </form>`;
+  $('#modal').classList.add('open');
+  const form = $('#form');
+  form.onsubmit = e => {
+    e.preventDefault();
+    const data = { title: $('#f_title').value.trim(), due: $('#f_due').value, pri: form.pri.value || 'กลาง', person: $('#f_person').value.trim(), note: $('#f_note').value.trim() };
+    if (!data.title) return;
+    const key = $('#f_cat').value;
+    t ? editTask(t, key, data) : addTask(key, data);
+    closeModal(); toast('บันทึกแล้ว');
+  };
+  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; };
+  form.dataset.id = t ? `${t.file}:${t.idx}` : '';
+  if (!t) setTimeout(() => $('#f_title').focus(), 50);
+}
+const closeModal = () => { $('#modal').classList.remove('open'); $('#modal').innerHTML = ''; };
+const findTask = id => { const [k, i] = id.split(':'); return tasksOf(k).find(t => t.idx === +i); };
+
+/* ---------- Export ---------- */
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); } catch {
+    const a = document.createElement('textarea'); a.value = s; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove();
+  }
+}
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- GitHub sync ---------- */
+const canSync = () => settings.token && settings.repo && navigator.onLine;
+const apiBase = () => `https://api.github.com/repos/${settings.repo.trim()}`;
+const filePath = f => [settings.folder.trim().replace(/^\/+|\/+$/g, ''), f.name].filter(Boolean).join('/');
+const encPath = p => p.split('/').map(encodeURIComponent).join('/');
+const headers = () => ({ Authorization: `Bearer ${settings.token.trim()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
+function b64dec(s) { const bin = atob(s.replace(/\s/g, '')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
+function b64enc(s) { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 8192) bin += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(bin); }
+function httpErr(r, what) {
+  const m = r.status === 401 ? 'Token ไม่ถูกต้อง/หมดอายุ' : r.status === 403 ? 'ไม่มีสิทธิ์/ถูกจำกัดการเรียก' : r.status === 404 ? 'ไม่พบ Repo/Branch หรือ Token ไม่มีสิทธิ์' : `${what} ล้มเหลว (${r.status})`;
+  const e = new Error(m); e.status = r.status; return e;
+}
+async function getRemote(f) {
+  const r = await fetch(`${apiBase()}/contents/${encPath(filePath(f))}?ref=${encodeURIComponent(settings.branch || 'main')}&t=${Date.now()}`, { headers: headers(), cache: 'no-store' });
+  if (r.status === 404) {
+    const rr = await fetch(apiBase(), { headers: headers() });
+    if (!rr.ok) throw httpErr(rr, 'เชื่อมต่อ');
+    return null;
+  }
+  if (!r.ok) throw httpErr(r, 'ดึงไฟล์');
+  const j = await r.json();
+  return { sha: j.sha, text: b64dec(j.content) };
+}
+function merge(base, local, remote) {
+  const bl = base.split('\n'), ll = local.split('\n'), rl = remote.split('\n');
+  const lset = new Set(ll), bset = new Set(bl), rset = new Set(rl);
+  const removed = new Set(bl.filter(l => l.trim() && !lset.has(l)));
+  const res = rl.filter(l => !removed.has(l));
+  ll.forEach((l, i) => {
+    if (!l.trim() || bset.has(l) || rset.has(l)) return;
+    let at = -1;
+    for (let j = i - 1; j >= 0 && at < 0; j--) if (ll[j].trim()) at = res.lastIndexOf(ll[j]);
+    if (at < 0) { while (res.length && !res[res.length - 1].trim()) res.pop(); res.push(l, ''); } else res.splice(at + 1, 0, l);
+  });
+  return res.join('\n');
+}
+async function syncFile(f, tries = 0) {
+  const st = store[f.key], r = await getRemote(f);
+  let merged = false;
+  if (!r) {
+    if (!st.dirty) return;
+  } else if (!st.dirty) {
+    st.text = r.text; st.sha = r.sha; st.base = r.text; saveStore(); return;
+  } else if (r.sha !== st.sha) {
+    st.text = merge(st.base || '', st.text, r.text); st.base = r.text; st.sha = r.sha; merged = true;
+  }
+  if (!st.text.endsWith('\n')) st.text += '\n';
+  const body = { message: `todo: update ${f.name}`, content: b64enc(st.text), branch: settings.branch || 'main' };
+  if (r) body.sha = r.sha;
+  const res = await fetch(`${apiBase()}/contents/${encPath(filePath(f))}`, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (res.status === 409 || res.status === 422) { if (tries < 2) { saveStore(); return syncFile(f, tries + 1); } }
+  if (!res.ok) throw httpErr(res, 'บันทึกขึ้น GitHub');
+  const j = await res.json();
+  st.sha = j.content.sha; st.base = st.text; st.dirty = false; saveStore();
+  if (merged) toast(`รวมการแก้ไขจากอุปกรณ์อื่นใน ${f.name} แล้ว`);
+}
+async function syncAll(manual) {
+  if (!settings.token || !settings.repo) { if (manual) { toast('ยังไม่ได้ตั้งค่า GitHub — ใช้โหมด Local'); } return; }
+  if (!navigator.onLine) { if (manual) toast('ออฟไลน์อยู่'); updateStatus(); return; }
+  if (syncing) { pending = true; return; }
+  syncing = true; syncErr = ''; updateStatus();
+  try {
+    for (const f of FILES) await syncFile(f);
+    lastSync = new Date().toLocaleString('th-TH'); localStorage.setItem('todo.lastSync', lastSync);
+    if (manual) toast('ซิงก์สำเร็จ');
+  } catch (e) { syncErr = e.message || 'ซิงก์ล้มเหลว'; if (manual) toast(syncErr); }
+  syncing = false; updateStatus();
+  if (view !== 'settings') render();
+  if (pending) { pending = false; syncAll(false); }
+}
+
+/* ---------- Events ---------- */
+document.addEventListener('click', async e => {
+  if (e.target.id === 'modal') return closeModal();
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const id = el.dataset.id;
+  switch (el.dataset.act) {
+    case 'nav': view = id; render(); scrollTo(0, 0); break;
+    case 'cat': catKey = id; render(); break;
+    case 'quick': openForm(null, view === 'cats' && catKey !== 'done' ? catKey : 'inbox'); break;
+    case 'edit': openForm(findTask(id)); break;
+    case 'done': { const t = findTask(id); if (t) completeTask(t); break; }
+    case 'del': { const t = findTask(id); if (t && confirm('ลบรายการนี้?')) deleteTask(t); break; }
+    case 'formDel': { const t = findTask($('#form').dataset.id); if (t && confirm('ลบงานนี้?')) { deleteTask(t); closeModal(); } break; }
+    case 'close': closeModal(); break;
+    case 'sync': syncAll(true); break;
+    case 'saveSet':
+      Object.assign(settings, { repo: $('#s_repo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, ''), branch: $('#s_branch').value.trim() || 'main', folder: $('#s_folder').value.trim(), token: $('#s_token').value.trim() });
+      saveSettings(); toast('บันทึกการตั้งค่าแล้ว'); updateStatus(); if (canSync()) syncAll(true); break;
+    case 'test': {
+      const msg = $('#testMsg'); msg.textContent = 'กำลังทดสอบ…';
+      const tmp = settings; settings = { ...settings, repo: $('#s_repo').value.trim(), token: $('#s_token').value.trim(), branch: $('#s_branch').value.trim() || 'main' };
+      try {
+        const r = await fetch(apiBase(), { headers: headers() });
+        if (!r.ok) throw httpErr(r, 'เชื่อมต่อ');
+        const j = await r.json();
+        msg.textContent = `✅ เชื่อมต่อได้: ${j.full_name}${j.permissions && !j.permissions.push ? ' (แต่ไม่มีสิทธิ์เขียน!)' : ''}`;
+      } catch (err) { msg.textContent = '❌ ' + err.message; }
+      settings = tmp; break;
+    }
+    case 'copy': await copyText(store[id].text); toast('คัดลอกแล้ว'); break;
+    case 'dl': download(fileOf(id).name, store[id].text); break;
+    case 'dlAll': FILES.forEach((f, i) => setTimeout(() => download(f.name, store[f.key].text), i * 400)); break;
+    case 'reset':
+      if (confirm('ล้างข้อมูลและ Token ในเครื่องนี้ทั้งหมด? (งานที่ยังไม่ซิงก์จะหาย)')) { localStorage.clear(); location.reload(); }
+      break;
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') { flt.q = e.target.value; $('#results').innerHTML = searchResults(); }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'fp') { flt.person = e.target.value; $('#results').innerHTML = searchResults(); }
+  if (e.target.id === 'fr') { flt.pri = e.target.value; $('#results').innerHTML = searchResults(); }
+  if (e.target.id === 's_theme') { settings.theme = e.target.value; saveSettings(); applyTheme(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+addEventListener('online', () => { updateStatus(); syncAll(false); });
+addEventListener('offline', updateStatus);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); syncAll(false); } });
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+
+/* ---------- Boot ---------- */
+applyTheme(); render(); updateStatus(); syncAll(false);
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => { }));

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ToDo • Obsidian Sync</title>
+<meta name="theme-color" content="#4f6ef7">
+<meta name="description" content="จัดการงานสไตล์ TickTick ซิงก์ Markdown กับ GitHub สำหรับ Obsidian">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ToDo">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">✓</span><span>ToDo Sync</span></div>
+    <nav id="sideNav"></nav>
+    <div class="side-foot" id="sideStatus"></div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <h1 id="title"></h1>
+      <span id="status" class="chip"></span>
+      <button id="syncBtn" class="icon-btn" data-act="sync" aria-label="Sync">⟳</button>
+    </header>
+    <main id="view"></main>
+  </div>
+  <nav class="tabbar" id="tabBar"></nav>
+  <button class="fab" id="fab" data-act="quick" aria-label="จดงานด่วน"><span>+</span><b>จดงานด่วน</b></button>
+  <div id="modal"></div>
+  <div id="toast"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
