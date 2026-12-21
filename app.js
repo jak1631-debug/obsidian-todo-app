@@ -38,7 +38,7 @@ const saveSettings = () => localStorage.setItem('todo.settings', JSON.stringify(
 const saveStore = () => localStorage.setItem('todo.files', JSON.stringify(store));
 
 let view = 'today', catKey = 'inbox';
-let todayScope = 'today', todayGroup = 'work';
+let todayScope = 'week', todayGroup = 'work';
 let calYm = { y: new Date().getFullYear(), m: new Date().getMonth() }, calSel = today(), calGroup = 'all';
 let flt = { q: '', person: '', pri: '' };
 let syncing = false, pending = false, syncErr = '', lastSync = localStorage.getItem('todo.lastSync') || '', syncTimer;
