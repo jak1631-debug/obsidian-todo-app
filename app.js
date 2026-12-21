@@ -13,6 +13,9 @@ const FILES = [
 const ACTIVE = FILES.filter(f => f.key !== 'done');
 const PRI = ['สูง', 'กลาง', 'ต่ำ'];
 const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+const DAYS_TH = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+const CAT_COLOR = { inbox: 'gray', urgent: 'red', main: 'blue', meet: 'purple', life: 'green', routine: 'amber' };
 
 /* ---------- helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -35,6 +38,8 @@ const saveSettings = () => localStorage.setItem('todo.settings', JSON.stringify(
 const saveStore = () => localStorage.setItem('todo.files', JSON.stringify(store));
 
 let view = 'today', catKey = 'inbox';
+let todayScope = 'today', todayGroup = 'work';
+let calYm = { y: new Date().getFullYear(), m: new Date().getMonth() }, calSel = today(), calGroup = 'all';
 let flt = { q: '', person: '', pri: '' };
 let syncing = false, pending = false, syncErr = '', lastSync = localStorage.getItem('todo.lastSync') || '', syncTimer;
 
@@ -152,15 +157,93 @@ const byDue = (a, b) => (a.due || '').localeCompare(b.due || '') || PRI.indexOf(
 const empty = (icon, msg) => `<div class="empty"><b>${icon}</b>${msg}</div>`;
 
 function viewToday() {
-  const all = allActive().filter(t => t.due);
-  const late = all.filter(t => diffDays(t.due) < 0).sort(byDue);
-  const now = all.filter(t => diffDays(t.due) === 0).sort(byDue);
-  const soon = all.filter(t => { const d = diffDays(t.due); return d > 0 && d <= 7; }).sort(byDue);
-  const noDate = allActive().filter(t => !t.due).length;
-  let h = section('red', '⚠️ ค้างส่ง', late) + section('blue', '📅 วันนี้', now) + section('', '🗓 7 วันข้างหน้า', soon);
-  if (!h) h = empty('🎉', 'ไม่มีงานค้าง วันนี้ หรือใน 7 วันข้างหน้า');
-  if (noDate) h += `<p class="hint">ยังมีงานที่ไม่มีกำหนดอีก ${noDate} รายการ ดูได้ที่แท็บ “หมวดหมู่”</p>`;
-  return h;
+  const workCnt = allActive().filter(t => t.file !== 'life').length;
+  const lifeCnt = allActive().filter(t => t.file === 'life').length;
+  const scoped = allActive().filter(t => todayGroup === 'life' ? t.file === 'life' : t.file !== 'life');
+  const dated = scoped.filter(t => t.due);
+  const late = dated.filter(t => diffDays(t.due) < 0).sort(byDue);
+  const now = dated.filter(t => diffDays(t.due) === 0).sort(byDue);
+  const soon = dated.filter(t => { const d = diffDays(t.due); return d > 0 && d <= 7; }).sort(byDue);
+  const future = dated.filter(t => diffDays(t.due) > 0).sort(byDue);
+  const noDate = scoped.filter(t => !t.due).sort(byDue);
+
+  let h = `<div class="grpbar">
+    <button class="grp ${todayGroup === 'work' ? 'on' : ''}" data-act="tgrp" data-id="work">💼 งาน <small>${workCnt}</small></button>
+    <button class="grp life ${todayGroup === 'life' ? 'on' : ''}" data-act="tgrp" data-id="life">🌿 ส่วนตัวและสวน <small>${lifeCnt}</small></button>
+  </div>
+  <div class="seg scopebar">
+    <button class="${todayScope === 'today' ? 'on' : ''}" data-act="tscope" data-id="today">วันนี้</button>
+    <button class="${todayScope === 'week' ? 'on' : ''}" data-act="tscope" data-id="week">Week</button>
+    <button class="${todayScope === 'all' ? 'on' : ''}" data-act="tscope" data-id="all">All</button>
+  </div>`;
+
+  let body = '';
+  if (todayScope === 'today') {
+    body = section('red', '⚠️ เลยกำหนด', late) + section('blue', '📅 วันนี้', now);
+    if (!body) body = empty('🎉', todayGroup === 'life' ? 'ไม่มีงานส่วนตัวและสวนวันนี้' : 'ไม่มีงานเลยกำหนดหรือวันนี้');
+    const rest = future.length + noDate.length;
+    if (rest) body += `<p class="hint">ยังมีงานถัดไป/ไม่มีกำหนดอีก ${rest} รายการ (เลือก Week หรือ All เพื่อดูเพิ่ม)</p>`;
+  } else if (todayScope === 'week') {
+    body = section('red', '⚠️ เลยกำหนด', late) + section('blue', '📅 วันนี้', now) + section('', '🗓 7 วันข้างหน้า', soon);
+    if (!body) body = empty('🎉', 'ไม่มีงานเลยกำหนด วันนี้ หรือใน 7 วันข้างหน้า');
+    const later = future.length - soon.length + noDate.length;
+    if (later > 0) body += `<p class="hint">ยังมีงานหลัง 7 วัน/ไม่มีกำหนดอีก ${later} รายการ (เลือก All เพื่อดูทั้งหมด)</p>`;
+  } else {
+    body = section('red', '⚠️ เลยกำหนด', late) + section('blue', '📅 วันนี้', now) + section('', '🗓 กำหนดการถัดไป', future) + section('', '📌 ไม่มีกำหนด', noDate);
+    if (!body) body = empty('📭', 'ยังไม่มีงานในหมวดนี้');
+  }
+  return h + body;
+}
+function fmtThaiDate(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  return `${d} ${MONTHS_FULL[m - 1]} ${y + 543}`;
+}
+function viewCalendar() {
+  const { y, m } = calYm;
+  const firstDow = new Date(y, m, 1).getDay();
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+  const td = today();
+
+  const tasks = allActive().filter(t => t.due && (calGroup === 'all' ? true : calGroup === 'life' ? t.file === 'life' : t.file !== 'life'));
+  const byDay = {};
+  tasks.forEach(t => { (byDay[t.due] = byDay[t.due] || []).push(t); });
+  Object.values(byDay).forEach(arr => arr.sort(byDue));
+
+  let cells = '';
+  for (let i = 0; i < totalCells; i++) {
+    const dt = new Date(y, m, 1 - firstDow + i);
+    const ds = ymd(dt);
+    const inM = dt.getMonth() === m;
+    const isTd = ds === td, isSel = ds === calSel;
+    const list = byDay[ds] || [];
+    const evs = list.slice(0, 3).map(t => `<div class="cal-ev c-${CAT_COLOR[t.file] || 'gray'}">${esc(t.title)}</div>`).join('') +
+      (list.length > 3 ? `<div class="cal-more">+${list.length - 3}</div>` : '');
+    cells += `<button type="button" class="cal-cell ${inM ? '' : 'out'} ${isTd ? 'td' : ''} ${isSel ? 'sel' : ''}" data-act="calday" data-id="${ds}"><span class="cal-num">${dt.getDate()}</span><div class="cal-evs">${evs}</div></button>`;
+  }
+
+  const selTasks = byDay[calSel] || [];
+  return `<div class="cal-top">
+    <div class="cal-nav">
+      <button class="icon-btn sm" data-act="calnav" data-id="-1" aria-label="เดือนก่อน">‹</button>
+      <div class="cal-title">${MONTHS_FULL[m]} <span>${y + 543}</span></div>
+      <button class="icon-btn sm" data-act="calnav" data-id="1" aria-label="เดือนถัดไป">›</button>
+    </div>
+    <button class="btn sm sec2" data-act="caltoday">วันนี้</button>
+  </div>
+  <div class="grpbar cal-grp">
+    <button class="grp ${calGroup === 'all' ? 'on' : ''}" data-act="calgrp" data-id="all">ทั้งหมด</button>
+    <button class="grp ${calGroup === 'work' ? 'on' : ''}" data-act="calgrp" data-id="work">💼 งาน</button>
+    <button class="grp life ${calGroup === 'life' ? 'on' : ''}" data-act="calgrp" data-id="life">🌿 ส่วนตัวและสวน</button>
+  </div>
+  <div class="cal-card">
+    <div class="cal-wd">${DAYS_TH.map(d => `<span>${d}</span>`).join('')}</div>
+    <div class="cal-grid">${cells}</div>
+  </div>
+  <div class="cal-day-head">
+    <div class="sec" style="margin:0">${calSel === td ? '📅 วันนี้' : '📅 ' + fmtThaiDate(calSel)} <i>${selTasks.length}</i></div>
+    <button class="btn sm" data-act="caladd">+ เพิ่มวันนี้</button>
+  </div>` + (selTasks.length ? `<div class="list">${selTasks.map(t => taskCard(t, true)).join('')}</div>` : empty('📭', 'ไม่มีงานในวันนี้'));
 }
 function viewCats() {
   const f = fileOf(catKey);
@@ -241,13 +324,13 @@ async function pushTest() {
   try { const sub = await pushSub(false); if (!sub) return toast('กด “เปิดการแจ้งเตือน” ก่อน'); await pushCall('/test', { endpoint: sub.endpoint }); toast('ส่งทดสอบแล้ว รอสักครู่'); }
   catch (e) { toast('ทดสอบไม่สำเร็จ: ' + e.message); }
 }
-const TITLES = { today: 'วันนี้ & ค้างส่ง', cats: 'หมวดหมู่', search: 'ค้นหา / กรอง', settings: 'ตั้งค่า' };
-const NAV = [['today', '📅', 'วันนี้'], ['cats', '🗂', 'หมวดหมู่'], ['search', '🔍', 'ค้นหา'], ['settings', '⚙️', 'ตั้งค่า']];
+const TITLES = { today: 'วันนี้', cal: 'ปฏิทิน', cats: 'หมวดหมู่', search: 'ค้นหา / กรอง', settings: 'ตั้งค่า' };
+const NAV = [['today', '📅', 'วันนี้'], ['cal', '🗓', 'ปฏิทิน'], ['cats', '🗂', 'หมวดหมู่'], ['search', '🔍', 'ค้นหา'], ['settings', '⚙️', 'ตั้งค่า']];
 function render() {
   $('#title').textContent = TITLES[view];
   const html = NAV.map(([k, i, l]) => `<button class="${k === view ? 'on' : ''}" data-act="nav" data-id="${k}"><span>${i}</span>${l}</button>`).join('');
   $('#sideNav').innerHTML = html; $('#tabBar').innerHTML = html;
-  $('#view').innerHTML = { today: viewToday, cats: viewCats, search: viewSearch, settings: viewSettings }[view]();
+  $('#view').innerHTML = { today: viewToday, cal: viewCalendar, cats: viewCats, search: viewSearch, settings: viewSettings }[view]();
   if (view === 'settings') $('#s_theme').value = settings.theme;
   $('#fab').style.display = view === 'settings' ? 'none' : '';
 }
@@ -275,8 +358,8 @@ function applyTheme() {
 }
 
 /* ---------- Task form ---------- */
-function openForm(t, defCat) {
-  const d = t || { title: '', due: '', pri: 'กลาง', person: '', note: '', remind: '' };
+function openForm(t, defCat, defDue) {
+  const d = t || { title: '', due: defDue || '', pri: 'กลาง', person: '', note: '', remind: '' };
   const dtl = x => `${ymd(x)}T${pad(x.getHours())}:${pad(x.getMinutes())}`;
   const inMin = n => dtl(new Date(Date.now() + n * 60000));
   const tmr9 = (() => { const x = new Date(); x.setDate(x.getDate() + 1); x.setHours(9, 0, 0, 0); return dtl(x); })();
@@ -402,8 +485,19 @@ document.addEventListener('click', async e => {
   const id = el.dataset.id;
   switch (el.dataset.act) {
     case 'nav': view = id; render(); scrollTo(0, 0); break;
+    case 'tgrp': todayGroup = id; render(); break;
+    case 'tscope': todayScope = id; render(); break;
+    case 'calnav': { const d = new Date(calYm.y, calYm.m + Number(id), 1); calYm = { y: d.getFullYear(), m: d.getMonth() }; render(); break; }
+    case 'caltoday': { const d = new Date(); calYm = { y: d.getFullYear(), m: d.getMonth() }; calSel = today(); render(); break; }
+    case 'calday': { calSel = id; const [yy, mm] = id.split('-').map(Number); calYm = { y: yy, m: mm - 1 }; render(); break; }
+    case 'calgrp': calGroup = id; render(); break;
+    case 'caladd': openForm(null, calGroup === 'life' ? 'life' : 'inbox', calSel); break;
     case 'cat': catKey = id; render(); break;
-    case 'quick': openForm(null, view === 'cats' && catKey !== 'done' ? catKey : 'inbox'); break;
+    case 'quick': {
+      const defCat = view === 'cats' && catKey !== 'done' ? catKey : (view === 'today' && todayGroup === 'life') || (view === 'cal' && calGroup === 'life') ? 'life' : 'inbox';
+      openForm(null, defCat, view === 'cal' ? calSel : '');
+      break;
+    }
     case 'edit': openForm(findTask(id)); break;
     case 'done': { const t = findTask(id); if (t) completeTask(t); break; }
     case 'del': { const t = findTask(id); if (t && confirm('ลบรายการนี้?')) deleteTask(t); break; }
