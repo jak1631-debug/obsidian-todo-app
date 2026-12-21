@@ -371,13 +371,14 @@ function openForm(t, defCat, defDue) {
     <label class="f">วันที่ครบกำหนด</label><input type="date" id="f_due" value="${esc(d.due)}">
     <div class="quick"><button type="button" class="btn sm sec2" data-set="${today()}">วันนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(1)}">พรุ่งนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(7)}">+7 วัน</button><button type="button" class="btn sm sec2" data-set="">ไม่มี</button></div>
     <label class="f">ความเร่งด่วน</label><div class="seg">${PRI.map(p => `<label><input type="radio" name="pri" value="${p}" ${p === d.pri ? 'checked' : ''}><span>${p}</span></label>`).join('')}</div>
-    <label class="f">⏰ เตือนเวลา (แจ้งเตือนบนมือถือ)</label><input type="datetime-local" id="f_rem" value="${esc((d.remind || '').replace(' ', 'T'))}">
-    <div class="quick wrap"><button type="button" class="btn sm" data-rdue="1">📅 ตามกำหนด</button><button type="button" class="btn sm sec2" data-rset="${inMin(60)}">+1 ชม.</button><button type="button" class="btn sm sec2" data-rset="${tmr9}">พรุ่งนี้</button><button type="button" class="btn sm sec2" data-rset="">ไม่เตือน</button></div>
+    <input type="hidden" id="f_rem" value="${esc((d.remind || '').replace(' ', 'T'))}">
+    <div class="rem-row"><span class="f">การแจ้งเตือนบนมือถือ</span><button type="button" class="rem-btn" id="remBtn" data-act="openRem"></button></div>
     <label class="f">ผู้เกี่ยวข้อง</label><input type="text" id="f_person" value="${esc(d.person)}" placeholder="ชื่อคน/หน่วยงาน (ถ้ามี)">
     <label class="f">หมายเหตุ</label><textarea id="f_note">${esc(d.note)}</textarea>
     <div class="acts">${t ? '<button type="button" class="btn danger" data-act="formDel">ลบ</button>' : ''}<button type="button" class="btn sec2" data-act="close">ยกเลิก</button><button class="btn">บันทึก</button></div>
   </form>`;
   $('#modal').classList.add('open');
+  updateRemBtn();
   const form = $('#form');
   form.onsubmit = e => {
     e.preventDefault();
@@ -387,12 +388,46 @@ function openForm(t, defCat, defDue) {
     t ? editTask(t, key, data) : addTask(key, data);
     closeModal(); toast('บันทึกแล้ว');
   };
-  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; const r = e.target.closest('[data-rset]'); if (r) $('#f_rem').value = r.dataset.rset;
-    if (e.target.closest('[data-rdue]')) { const due = $('#f_due').value; if (!due) toast('กรุณาเลือกวันที่ครบกำหนดก่อน'); else $('#f_rem').value = due + 'T09:00'; } };
+  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; };
   form.dataset.id = t ? `${t.file}:${t.idx}` : '';
   if (!t) setTimeout(() => $('#f_title').focus(), 50);
 }
-const closeModal = () => { $('#modal').classList.remove('open'); $('#modal').innerHTML = ''; };
+function updateRemBtn() {
+  const b = $('#remBtn'), v = $('#f_rem')?.value || '';
+  if (!b) return;
+  b.classList.toggle('on', !!v);
+  b.textContent = v ? `⏰ ${remindLabel(v.replace('T', ' '))}` : '⏰ ตั้งเตือน';
+}
+function openRemPopup() {
+  const dtl = x => `${ymd(x)}T${pad(x.getHours())}:${pad(x.getMinutes())}`;
+  const inMin = n => dtl(new Date(Date.now() + n * 60000));
+  const tmr9 = (() => { const x = new Date(); x.setDate(x.getDate() + 1); x.setHours(9, 0, 0, 0); return dtl(x); })();
+  const cur = $('#f_rem')?.value || '';
+  $('#rmodal').innerHTML = `<div class="popup" id="rpop">
+    <h3>⏰ ตั้งเวลาเตือน</h3>
+    <div class="rem-grid">
+      <button type="button" class="btn" data-rdue="1">📅 ตามกำหนด (09:00)</button>
+      <button type="button" class="btn sec2" data-rset="${inMin(60)}">+1 ชม.</button>
+      <button type="button" class="btn sec2" data-rset="${tmr9}">พรุ่งนี้ (09:00)</button>
+      <button type="button" class="btn sec2" data-rset="">ไม่เตือน</button>
+    </div>
+    <label class="f">หรือเลือกวัน-เวลาเอง</label>
+    <input type="datetime-local" id="r_custom" value="${esc(cur)}">
+    <div class="acts"><button type="button" class="btn sec2" data-act="closeRem">ยกเลิก</button><button type="button" class="btn" data-act="saveRem">ตกลง</button></div>
+  </div>`;
+  $('#rmodal').classList.add('open');
+  $('#rpop').onclick = e => {
+    const r = e.target.closest('[data-rset]');
+    if (r) { $('#f_rem').value = r.dataset.rset; updateRemBtn(); closeRem(); return; }
+    if (e.target.closest('[data-rdue]')) {
+      const due = $('#f_due')?.value;
+      if (!due) return toast('กรุณาเลือกวันที่ครบกำหนดก่อน');
+      $('#f_rem').value = due + 'T09:00'; updateRemBtn(); closeRem();
+    }
+  };
+}
+const closeRem = () => { $('#rmodal').classList.remove('open'); $('#rmodal').innerHTML = ''; };
+const closeModal = () => { closeRem(); $('#modal').classList.remove('open'); $('#modal').innerHTML = ''; };
 const findTask = id => { const [k, i] = id.split(':'); return tasksOf(k).find(t => t.idx === +i); };
 
 /* ---------- Export ---------- */
@@ -481,6 +516,7 @@ async function syncAll(manual) {
 
 /* ---------- Events ---------- */
 document.addEventListener('click', async e => {
+  if (e.target.id === 'rmodal') return closeRem();
   if (e.target.id === 'modal') return closeModal();
   const el = e.target.closest('[data-act]'); if (!el) return;
   const id = el.dataset.id;
@@ -503,6 +539,9 @@ document.addEventListener('click', async e => {
     case 'done': { const t = findTask(id); if (t) completeTask(t); break; }
     case 'del': { const t = findTask(id); if (t && confirm('ลบรายการนี้?')) deleteTask(t); break; }
     case 'formDel': { const t = findTask($('#form').dataset.id); if (t && confirm('ลบงานนี้?')) { deleteTask(t); closeModal(); } break; }
+    case 'openRem': openRemPopup(); break;
+    case 'closeRem': closeRem(); break;
+    case 'saveRem': $('#f_rem').value = $('#r_custom')?.value || ''; updateRemBtn(); closeRem(); break;
     case 'close': closeModal(); break;
     case 'sync': syncAll(true); break;
     case 'saveSet':
@@ -537,7 +576,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'fr') { flt.pri = e.target.value; $('#results').innerHTML = searchResults(); }
   if (e.target.id === 's_theme') { settings.theme = e.target.value; saveSettings(); applyTheme(); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#rmodal').classList.contains('open') ? closeRem() : closeModal(); } });
 addEventListener('online', () => { updateStatus(); syncAll(false); });
 addEventListener('offline', updateStatus);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); syncAll(false); } });
