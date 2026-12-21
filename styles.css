@@ -103,7 +103,7 @@ h1,h2,h3{margin:0}
 .card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-bottom:14px}
 .card h3{font-size:1rem;margin-bottom:10px}
 label.f{display:block;font-size:.82rem;color:var(--muted);margin:10px 0 4px}
-input[type=text],input[type=password],input[type=date],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);outline:none}
+input[type=text],input[type=password],input[type=date],input[type=datetime-local],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);outline:none}
 input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 textarea{resize:vertical;min-height:70px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -118,6 +118,7 @@ textarea{resize:vertical;min-height:70px}
 .seg input:checked+span{font-weight:700}
 .seg label:has(input:checked){background:var(--accent);color:#fff}
 .quick{display:flex;gap:6px;margin-top:6px}
+.quick.wrap{flex-wrap:wrap}
 .hint{font-size:.78rem;color:var(--muted);margin-top:6px}
 .fileRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:.9rem}
 .fileRow:first-of-type{border-top:0}.fileRow span{flex:1}

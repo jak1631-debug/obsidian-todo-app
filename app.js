@@ -372,7 +372,7 @@ function openForm(t, defCat, defDue) {
     <div class="quick"><button type="button" class="btn sm sec2" data-set="${today()}">วันนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(1)}">พรุ่งนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(7)}">+7 วัน</button><button type="button" class="btn sm sec2" data-set="">ไม่มี</button></div>
     <label class="f">ความเร่งด่วน</label><div class="seg">${PRI.map(p => `<label><input type="radio" name="pri" value="${p}" ${p === d.pri ? 'checked' : ''}><span>${p}</span></label>`).join('')}</div>
     <label class="f">⏰ เตือนเวลา (แจ้งเตือนบนมือถือ)</label><input type="datetime-local" id="f_rem" value="${esc((d.remind || '').replace(' ', 'T'))}">
-    <div class="quick"><button type="button" class="btn sm sec2" data-rset="${inMin(10)}">+10 นาที</button><button type="button" class="btn sm sec2" data-rset="${inMin(60)}">+1 ชม.</button><button type="button" class="btn sm sec2" data-rset="${tmr9}">พรุ่งนี้ 09:00</button><button type="button" class="btn sm sec2" data-rset="">ไม่เตือน</button></div>
+    <div class="quick wrap"><button type="button" class="btn sm" data-rdue="1">📅 ตามกำหนด (09:00)</button><button type="button" class="btn sm sec2" data-rset="${inMin(10)}">+10 นาที</button><button type="button" class="btn sm sec2" data-rset="${inMin(60)}">+1 ชม.</button><button type="button" class="btn sm sec2" data-rset="${tmr9}">พรุ่งนี้ 09:00</button><button type="button" class="btn sm sec2" data-rset="">ไม่เตือน</button></div>
     <label class="f">ผู้เกี่ยวข้อง</label><input type="text" id="f_person" value="${esc(d.person)}" placeholder="ชื่อคน/หน่วยงาน (ถ้ามี)">
     <label class="f">หมายเหตุ</label><textarea id="f_note">${esc(d.note)}</textarea>
     <div class="acts">${t ? '<button type="button" class="btn danger" data-act="formDel">ลบ</button>' : ''}<button type="button" class="btn sec2" data-act="close">ยกเลิก</button><button class="btn">บันทึก</button></div>
@@ -387,7 +387,8 @@ function openForm(t, defCat, defDue) {
     t ? editTask(t, key, data) : addTask(key, data);
     closeModal(); toast('บันทึกแล้ว');
   };
-  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; const r = e.target.closest('[data-rset]'); if (r) $('#f_rem').value = r.dataset.rset; };
+  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; const r = e.target.closest('[data-rset]'); if (r) $('#f_rem').value = r.dataset.rset;
+    if (e.target.closest('[data-rdue]')) { const due = $('#f_due').value; if (!due) toast('กรุณาเลือกวันที่ครบกำหนดก่อน'); else $('#f_rem').value = due + 'T09:00'; } };
   form.dataset.id = t ? `${t.file}:${t.idx}` : '';
   if (!t) setTimeout(() => $('#f_title').focus(), 50);
 }
