@@ -43,19 +43,21 @@ function parseTask(line, file, idx) {
   const m = line.match(/^\s*- \[([ xX])\]\s*(.*)$/);
   if (!m) return null;
   const parts = m[2].split(' | ');
-  const t = { file, idx, raw: line, checked: m[1] !== ' ', title: parts[0].trim(), date: '', pri: '', person: '', note: '', done: '' };
+  const t = { file, idx, raw: line, checked: m[1] !== ' ', title: parts[0].trim(), date: '', pri: '', person: '', note: '', done: '', remind: '' };
   for (let i = 1; i < parts.length; i++) {
-    const k = parts[i].trim().match(/^(📅|⚡\uFE0F?|👤|📝|✅)\s*([\s\S]*)$/u);
+    const k = parts[i].trim().match(/^(📅|⚡\uFE0F?|👤|⏰\uFE0F?|📝|✅)\s*([\s\S]*)$/u);
     if (!k) continue;
     const v = k[2].trim();
     if (k[1] === '📝') { t.note = [v, ...parts.slice(i + 1)].join(' | ').trim(); break; }
     if (k[1] === '📅') t.date = v;
     else if (k[1] === '👤') t.person = v;
     else if (k[1] === '✅') t.done = v;
+    else if (k[1][0] === '⏰') t.remind = v.replace('T', ' ');
     else t.pri = v;
   }
   t.due = /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '';
   if (!PRI.includes(t.pri)) t.pri = 'กลาง';
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(t.remind)) t.remind = '';
   return t;
 }
 function fmtTask(t) {
@@ -64,6 +66,7 @@ function fmtTask(t) {
   if (t.due) s += ` | 📅 ${t.due}`;
   s += ` | ⚡ ${PRI.includes(t.pri) ? t.pri : 'กลาง'}`;
   if (c(t.person)) s += ` | 👤 ${c(t.person)}`;
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/.test(t.remind || '')) s += ` | ⏰ ${t.remind.replace('T', ' ')}`;
   if (c(t.note)) s += ` | 📝 ${c(t.note)}`;
   return s;
 }
@@ -123,13 +126,17 @@ function dateTag(t) {
   const lbl = d < 0 ? `เกินกำหนด ${-d} วัน` : d === 0 ? 'วันนี้' : d === 1 ? 'พรุ่งนี้' : `${dd} ${MONTHS[m - 1]}`;
   return `<span class="tag ${d < 0 ? 'red' : d === 0 ? 'blue' : ''}">📅 ${lbl}</span>`;
 }
+function remindLabel(r) {
+  const [d, tm] = r.split(' '), [, m, dd] = d.split('-').map(Number);
+  return `${d === today() ? 'วันนี้' : dd + ' ' + MONTHS[m - 1]} ${tm}`;
+}
 function taskCard(t, showCat) {
   const isDone = t.file === 'done';
   const late = !isDone && t.due && diffDays(t.due) < 0;
   const pc = { 'สูง': 'red', 'กลาง': 'amber', 'ต่ำ': 'green' }[t.pri];
   const meta = isDone
     ? `<span class="tag green">✅ ${esc(t.done || '')}</span>`
-    : `${dateTag(t)}<span class="tag ${pc}">⚡ ${t.pri}</span>${t.person ? `<span class="tag">👤 ${esc(t.person)}</span>` : ''}${showCat ? `<span class="tag blue">${fileOf(t.file).icon} ${fileOf(t.file).label}</span>` : ''}`;
+    : `${dateTag(t)}<span class="tag ${pc}">⚡ ${t.pri}</span>${t.person ? `<span class="tag">👤 ${esc(t.person)}</span>` : ''}${t.remind ? `<span class="tag amber">⏰ ${esc(remindLabel(t.remind))}</span>` : ''}${showCat ? `<span class="tag blue">${fileOf(t.file).icon} ${fileOf(t.file).label}</span>` : ''}`;
   return `<div class="task p-${isDone ? '' : t.pri} ${late ? 'late' : ''}">
     <button class="chk ${isDone ? 'on' : ''}" ${isDone ? '' : `data-act="done" data-id="${t.file}:${t.idx}"`} aria-label="เสร็จ">✓</button>
     <div class="tbody" ${isDone ? '' : `data-act="edit" data-id="${t.file}:${t.idx}"`}>
@@ -189,6 +196,10 @@ function viewSettings() {
     <p class="hint">Token เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • ต้องมีสิทธิ์ Contents: Read and write</p>
     <div class="acts"><button class="btn" data-act="saveSet">บันทึก</button><button class="btn sec2" data-act="test">ทดสอบ</button><button class="btn sec2" data-act="sync">Sync</button></div>
     <p class="hint" id="testMsg"></p></div>
+  <div class="card"><h3>🔔 การแจ้งเตือน</h3>
+    <p class="hint" style="margin-top:0" id="pushState">${pushStateText()}</p>
+    <div class="acts"><button class="btn" data-act="pushOn">เปิดการแจ้งเตือน</button><button class="btn sec2" data-act="pushTest">ส่งทดสอบ</button></div>
+    <p class="hint">Android: ใช้ Chrome แล้วติดตั้งแอป (Add to Home screen) เพื่อให้เตือนได้เสถียร</p></div>
   <div class="card"><h3>🎨 ธีม</h3><select id="s_theme"><option value="auto">ตามระบบ</option><option value="light">สว่าง (Light)</option><option value="dark">มืด (Dark)</option></select></div>
   <div class="card"><h3>📤 Export Markdown</h3>
     ${FILES.map(f => `<div class="fileRow"><span>${f.icon} ${esc(f.name)}</span><button class="btn sm sec2" data-act="copy" data-id="${f.key}">คัดลอก</button><button class="btn sm sec2" data-act="dl" data-id="${f.key}">ดาวน์โหลด</button></div>`).join('')}
@@ -196,6 +207,39 @@ function viewSettings() {
   <div class="card"><h3>⚠️ ข้อมูลในเครื่อง</h3>
     <p class="hint" style="margin-top:0">ล้างข้อมูลและ Token ในอุปกรณ์นี้ (ไฟล์บน GitHub ไม่ถูกลบ) • ซิงก์ล่าสุด: ${esc(lastSync || '-')}</p>
     <button class="btn danger" data-act="reset">ล้างข้อมูลในเครื่อง</button></div>`;
+}
+const CFG = self.TODO_CFG || {};
+function pushStateText() {
+  if (!CFG.workerUrl) return '⚠️ ยังไม่ได้ตั้งค่า Push Server (config.js)';
+  if (!('Notification' in window) || !('PushManager' in window)) return '❌ อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับ Push (iOS ต้อง Add to Home Screen)';
+  if (Notification.permission === 'denied') return '🚫 ถูกบล็อกการแจ้งเตือน — เปิดสิทธิ์ในการตั้งค่าเบราว์เซอร์';
+  return localStorage.getItem('todo.push') ? '✅ เปิดการแจ้งเตือนในอุปกรณ์นี้แล้ว' : 'ยังไม่ได้เปิดในอุปกรณ์นี้';
+}
+const u8 = b => { const s = atob((b + '='.repeat((4 - b.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function pushSub(create) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(CFG.vapidPublic) });
+  return sub;
+}
+async function pushCall(path, body) {
+  const r = await fetch(CFG.workerUrl + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('Push server ตอบ ' + r.status);
+}
+async function pushOn() {
+  if (!CFG.workerUrl) return toast('ยังไม่ได้ตั้งค่า Push Server');
+  if (!('Notification' in window) || !('PushManager' in window)) return toast('อุปกรณ์นี้ไม่รองรับ Push');
+  try {
+    if (await Notification.requestPermission() !== 'granted') return toast('ไม่ได้รับอนุญาตแจ้งเตือน');
+    const sub = await pushSub(true);
+    await pushCall('/subscribe', sub.toJSON());
+    localStorage.setItem('todo.push', '1'); toast('เปิดการแจ้งเตือนแล้ว');
+  } catch (e) { toast('เปิดไม่สำเร็จ: ' + e.message); }
+  if (view === 'settings') $('#pushState').textContent = pushStateText();
+}
+async function pushTest() {
+  try { const sub = await pushSub(false); if (!sub) return toast('กด “เปิดการแจ้งเตือน” ก่อน'); await pushCall('/test', { endpoint: sub.endpoint }); toast('ส่งทดสอบแล้ว รอสักครู่'); }
+  catch (e) { toast('ทดสอบไม่สำเร็จ: ' + e.message); }
 }
 const TITLES = { today: 'วันนี้ & ค้างส่ง', cats: 'หมวดหมู่', search: 'ค้นหา / กรอง', settings: 'ตั้งค่า' };
 const NAV = [['today', '📅', 'วันนี้'], ['cats', '🗂', 'หมวดหมู่'], ['search', '🔍', 'ค้นหา'], ['settings', '⚙️', 'ตั้งค่า']];
@@ -232,7 +276,10 @@ function applyTheme() {
 
 /* ---------- Task form ---------- */
 function openForm(t, defCat) {
-  const d = t || { title: '', due: '', pri: 'กลาง', person: '', note: '' };
+  const d = t || { title: '', due: '', pri: 'กลาง', person: '', note: '', remind: '' };
+  const dtl = x => `${ymd(x)}T${pad(x.getHours())}:${pad(x.getMinutes())}`;
+  const inMin = n => dtl(new Date(Date.now() + n * 60000));
+  const tmr9 = (() => { const x = new Date(); x.setDate(x.getDate() + 1); x.setHours(9, 0, 0, 0); return dtl(x); })();
   const cat = t ? t.file : defCat;
   $('#modal').innerHTML = `<form class="sheet" id="form">
     <h2>${t ? 'แก้ไขงาน' : '➕ จดงานด่วน'}</h2>
@@ -241,6 +288,8 @@ function openForm(t, defCat) {
     <label class="f">วันที่ครบกำหนด</label><input type="date" id="f_due" value="${esc(d.due)}">
     <div class="quick"><button type="button" class="btn sm sec2" data-set="${today()}">วันนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(1)}">พรุ่งนี้</button><button type="button" class="btn sm sec2" data-set="${addDays(7)}">+7 วัน</button><button type="button" class="btn sm sec2" data-set="">ไม่มี</button></div>
     <label class="f">ความเร่งด่วน</label><div class="seg">${PRI.map(p => `<label><input type="radio" name="pri" value="${p}" ${p === d.pri ? 'checked' : ''}><span>${p}</span></label>`).join('')}</div>
+    <label class="f">⏰ เตือนเวลา (แจ้งเตือนบนมือถือ)</label><input type="datetime-local" id="f_rem" value="${esc((d.remind || '').replace(' ', 'T'))}">
+    <div class="quick"><button type="button" class="btn sm sec2" data-rset="${inMin(10)}">+10 นาที</button><button type="button" class="btn sm sec2" data-rset="${inMin(60)}">+1 ชม.</button><button type="button" class="btn sm sec2" data-rset="${tmr9}">พรุ่งนี้ 09:00</button><button type="button" class="btn sm sec2" data-rset="">ไม่เตือน</button></div>
     <label class="f">ผู้เกี่ยวข้อง</label><input type="text" id="f_person" value="${esc(d.person)}" placeholder="ชื่อคน/หน่วยงาน (ถ้ามี)">
     <label class="f">หมายเหตุ</label><textarea id="f_note">${esc(d.note)}</textarea>
     <div class="acts">${t ? '<button type="button" class="btn danger" data-act="formDel">ลบ</button>' : ''}<button type="button" class="btn sec2" data-act="close">ยกเลิก</button><button class="btn">บันทึก</button></div>
@@ -249,13 +298,13 @@ function openForm(t, defCat) {
   const form = $('#form');
   form.onsubmit = e => {
     e.preventDefault();
-    const data = { title: $('#f_title').value.trim(), due: $('#f_due').value, pri: form.pri.value || 'กลาง', person: $('#f_person').value.trim(), note: $('#f_note').value.trim() };
+    const data = { title: $('#f_title').value.trim(), due: $('#f_due').value, pri: form.pri.value || 'กลาง', person: $('#f_person').value.trim(), remind: $('#f_rem').value, note: $('#f_note').value.trim() };
     if (!data.title) return;
     const key = $('#f_cat').value;
     t ? editTask(t, key, data) : addTask(key, data);
     closeModal(); toast('บันทึกแล้ว');
   };
-  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; };
+  form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; const r = e.target.closest('[data-rset]'); if (r) $('#f_rem').value = r.dataset.rset; };
   form.dataset.id = t ? `${t.file}:${t.idx}` : '';
   if (!t) setTimeout(() => $('#f_title').focus(), 50);
 }
@@ -375,6 +424,8 @@ document.addEventListener('click', async e => {
       } catch (err) { msg.textContent = '❌ ' + err.message; }
       settings = tmp; break;
     }
+    case 'pushOn': pushOn(); break;
+    case 'pushTest': pushTest(); break;
     case 'copy': await copyText(store[id].text); toast('คัดลอกแล้ว'); break;
     case 'dl': download(fileOf(id).name, store[id].text); break;
     case 'dlAll': FILES.forEach((f, i) => setTimeout(() => download(f.name, store[f.key].text), i * 400)); break;
