@@ -30,7 +30,7 @@ const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return 
 
 /* ---------- state ---------- */
 const load = (k, def) => { try { return Object.assign(def, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return def; } };
-let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto' });
+let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-2.5-flash', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '' });
 let store = load('todo.files', {});
 const defaultText = f => f.heading ? `## ${f.heading}\n` : `# ${f.label}\n`;
 FILES.forEach(f => { if (!store[f.key]) store[f.key] = { text: defaultText(f), sha: null, base: '', dirty: false }; });
@@ -284,6 +284,23 @@ function viewSettings() {
     <p class="hint">Token เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • ต้องมีสิทธิ์ Contents: Read and write</p>
     <div class="acts"><button class="btn" data-act="saveSet">บันทึก</button><button class="btn sec2" data-act="test">ทดสอบ</button><button class="btn sec2" data-act="sync">Sync</button></div>
     <p class="hint" id="testMsg"></p></div>
+  <div class="card"><h3>🤖 ตั้งค่า AI (Quick Capture)</h3>
+    <label class="f">ผู้ให้บริการ AI</label>
+    <select id="s_aiProvider">
+      <option value="gemini" ${s.aiProvider !== 'openai' ? 'selected' : ''}>Google Gemini (ฟรี Tier — แนะนำ)</option>
+      <option value="openai" ${s.aiProvider === 'openai' ? 'selected' : ''}>OpenAI-compatible (OpenRouter / Groq / อื่นๆ)</option>
+    </select>
+    <div id="aiUrlWrap" style="display:${s.aiProvider === 'openai' ? '' : 'none'}">
+      <label class="f">Endpoint URL</label>
+      <input type="text" id="s_aiUrl" value="${esc(s.aiUrl || '')}" placeholder="https://openrouter.ai/api/v1/chat/completions" autocapitalize="off" autocorrect="off">
+      <div class="quick wrap"><button type="button" class="btn sm sec2" data-act="aiPreset" data-id="openrouter">OpenRouter</button><button type="button" class="btn sm sec2" data-act="aiPreset" data-id="groq">Groq</button><button type="button" class="btn sm sec2" data-act="aiPreset" data-id="github">GitHub Models</button></div>
+    </div>
+    <label class="f">ชื่อ Model</label>
+    <input type="text" id="s_aiModel" value="${esc(s.aiModel || 'gemini-2.5-flash')}" placeholder="gemini-2.5-flash" autocapitalize="off" autocorrect="off">
+    <label class="f">AI API Key</label>
+    <input type="password" id="s_aiKey" value="${esc(s.aiKey || '')}" placeholder="AIza... หรือ sk-..." autocomplete="off" autocapitalize="off">
+    <p class="hint">API Key เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • รองรับเปลี่ยนรุ่น/ผู้ให้บริการได้ตลอดเวลา</p>
+    <div class="acts"><button class="btn" data-act="saveAi">บันทึกตั้งค่า AI</button></div></div>
   <div class="card"><h3>🔔 การแจ้งเตือน</h3>
     <p class="hint" style="margin-top:0" id="pushState">${pushStateText()}</p>
     <div class="acts"><button class="btn" data-act="pushOn">เปิดการแจ้งเตือน</button><button class="btn sec2" data-act="pushTest">ส่งทดสอบ</button></div>
@@ -550,6 +567,21 @@ document.addEventListener('click', async e => {
     case 'saveRem': $('#f_rem').value = $('#r_custom')?.value || ''; updateRemBtn(); closeRem(); break;
     case 'close': closeModal(); break;
     case 'sync': syncAll(true); break;
+    case 'openAi': openAiCapture(true); break;
+    case 'goAiSet': closeModal(); view = 'settings'; render(); setTimeout(() => $('#s_aiKey')?.focus(), 80); break;
+    case 'aiPreset': {
+      const p = AI_PRESETS[id];
+      if (p) { $('#s_aiUrl').value = p.url; $('#s_aiModel').value = p.model; toast(`ตั้งค่า ${id} แล้ว อย่าลืมกดบันทึก`); }
+      break;
+    }
+    case 'saveAi':
+      Object.assign(settings, {
+        aiProvider: $('#s_aiProvider').value,
+        aiModel: $('#s_aiModel').value.trim() || 'gemini-2.5-flash',
+        aiUrl: ($('#s_aiUrl')?.value || '').trim(),
+        aiKey: $('#s_aiKey').value.trim(),
+      });
+      saveSettings(); toast('บันทึกตั้งค่า AI แล้ว'); break;
     case 'saveSet':
       Object.assign(settings, { repo: $('#s_repo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, ''), branch: $('#s_branch').value.trim() || 'main', folder: $('#s_folder').value.trim(), token: $('#s_token').value.trim() });
       saveSettings(); toast('บันทึกการตั้งค่าแล้ว'); updateStatus(); if (canSync()) syncAll(true); break;
@@ -581,6 +613,11 @@ document.addEventListener('change', e => {
   if (e.target.id === 'fp') { flt.person = e.target.value; $('#results').innerHTML = searchResults(); }
   if (e.target.id === 'fr') { flt.pri = e.target.value; $('#results').innerHTML = searchResults(); }
   if (e.target.id === 's_theme') { settings.theme = e.target.value; saveSettings(); applyTheme(); }
+  if (e.target.id === 's_aiProvider') {
+    const isOai = e.target.value === 'openai';
+    $('#aiUrlWrap').style.display = isOai ? '' : 'none';
+    if (!isOai && !$('#s_aiModel').value.includes('gemini')) $('#s_aiModel').value = 'gemini-2.5-flash';
+  }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#rmodal').classList.contains('open') ? closeRem() : closeModal(); } });
 addEventListener('online', () => { updateStatus(); syncAll(false); });
