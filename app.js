@@ -6,7 +6,7 @@ const FILES = [
   { key: 'urgent', name: 'งานเร่ง.md',        label: 'งานเร่ง',          icon: '🔥', heading: 'กำลังดำเนินการ', desc: 'งานเร่งด่วน' },
   { key: 'main',   name: 'งานดำเนินการ.md',   label: 'งานดำเนินการ',     icon: '📌', heading: 'กำลังดำเนินการ', desc: 'งานหลักและงานติดตาม' },
   { key: 'meet',   name: 'ประชุม.md',         label: 'ประชุม',           icon: '👥', heading: 'กำลังดำเนินการ', desc: 'งานจากการประชุมและเตรียมประชุม' },
-  { key: 'life',   name: 'ส่วนตัวและสวน.md',  label: 'ส่วนตัวและสวน',    icon: '🌿', heading: 'กำลังดำเนินการ', desc: 'ส่วนตัว การเงิน ครอบครัว สวนเพชรบุรี' },
+  { key: 'life',   name: 'ส่วนตัวและสวน.md',  label: 'ส่วนตัว',          icon: '🌿', heading: 'กำลังดำเนินการ', desc: 'ส่วนตัว การเงิน ครอบครัว สวนเพชรบุรี' },
   { key: 'routine',name: 'งานประจำ.md',       label: 'งานประจำ',         icon: '🔁', heading: 'รายการงานประจำ', desc: 'รูทีนประจำวัน/สัปดาห์/เดือน' },
   { key: 'done',   name: 'เสร็จแล้ว.md',      label: 'เสร็จแล้ว',        icon: '✅', heading: null,             desc: 'คลังงานที่ทำเสร็จแล้ว' },
 ];
@@ -173,7 +173,7 @@ function viewToday() {
   let h = `<div class="grpbar">
     <button class="grp ${todayGroup === 'work' ? 'on' : ''}" data-act="tgrp" data-id="work">💼 งาน <small>${workCnt}</small></button>
     <button class="grp meet ${todayGroup === 'meet' ? 'on' : ''}" data-act="tgrp" data-id="meet">👥 ประชุม <small>${meetCnt}</small></button>
-    <button class="grp life ${todayGroup === 'life' ? 'on' : ''}" data-act="tgrp" data-id="life">🌿 ส่วนตัวและสวน <small>${lifeCnt}</small></button>
+    <button class="grp life ${todayGroup === 'life' ? 'on' : ''}" data-act="tgrp" data-id="life">🌿 ส่วนตัว <small>${lifeCnt}</small></button>
   </div>
   <div class="seg scopebar">
     <button class="${todayScope === 'today' ? 'on' : ''}" data-act="tscope" data-id="today">วันนี้</button>
@@ -184,7 +184,7 @@ function viewToday() {
   let body = '';
   if (todayScope === 'today') {
     body = section('red', '⚠️ เลยกำหนด', late) + section('blue', '📅 วันนี้', now);
-    if (!body) body = empty('🎉', todayGroup === 'life' ? 'ไม่มีงานส่วนตัวและสวนวันนี้' : todayGroup === 'meet' ? 'ไม่มีงานประชุมวันนี้' : 'ไม่มีงานเลยกำหนดหรือวันนี้');
+    if (!body) body = empty('🎉', todayGroup === 'life' ? 'ไม่มีงานส่วนตัววันนี้' : todayGroup === 'meet' ? 'ไม่มีงานประชุมวันนี้' : 'ไม่มีงานเลยกำหนดหรือวันนี้');
     const rest = future.length + noDate.length;
     if (rest) body += `<p class="hint">ยังมีงานถัดไป/ไม่มีกำหนดอีก ${rest} รายการ (เลือก Week หรือ All เพื่อดูเพิ่ม)</p>`;
   } else if (todayScope === 'week') {
@@ -239,7 +239,7 @@ function viewCalendar() {
     <button class="grp ${calGroup === 'all' ? 'on' : ''}" data-act="calgrp" data-id="all">ทั้งหมด</button>
     <button class="grp ${calGroup === 'work' ? 'on' : ''}" data-act="calgrp" data-id="work">💼 งาน</button>
     <button class="grp meet ${calGroup === 'meet' ? 'on' : ''}" data-act="calgrp" data-id="meet">👥 ประชุม</button>
-    <button class="grp life ${calGroup === 'life' ? 'on' : ''}" data-act="calgrp" data-id="life">🌿 ส่วนตัวและสวน</button>
+    <button class="grp life ${calGroup === 'life' ? 'on' : ''}" data-act="calgrp" data-id="life">🌿 ส่วนตัว</button>
   </div>
   <div class="cal-card">
     <div class="cal-wd">${DAYS_TH.map(d => `<span>${d}</span>`).join('')}</div>
