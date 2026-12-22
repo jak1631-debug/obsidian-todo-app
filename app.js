@@ -121,10 +121,42 @@ function editTask(t, key, data) {
   }
   changed();
 }
+let doneHist = (() => { try { return JSON.parse(localStorage.getItem('todo.doneHist') || '[]'); } catch { return []; } })();
+const saveDoneHist = () => localStorage.setItem('todo.doneHist', JSON.stringify(doneHist.slice(-100)));
+let lastDone = null;
+
 function completeTask(t) {
+  const doneLine = fmtDone(t.title, today());
+  lastDone = { doneLine, file: t.file, raw: t.raw };
+  doneHist.push(lastDone);
+  saveDoneHist();
   removeAt(t);
-  mutate('done', L => insertLine(L, null, fmtDone(t.title, today())));
-  changed(); toast('✅ ย้ายไป เสร็จแล้ว.md');
+  mutate('done', L => insertLine(L, null, doneLine));
+  changed();
+  toast('✅ ย้ายไป เสร็จแล้ว.md', { label: 'เลิกทำ', act: 'undoDone', ms: 6000 });
+}
+function undoLastDone() {
+  if (!lastDone) return;
+  const item = lastDone;
+  lastDone = null;
+  mutate('done', L => { const i = L.lastIndexOf(item.doneLine); if (i >= 0) L.splice(i, 1); });
+  mutate(item.file, L => insertLine(L, fileOf(item.file).heading, item.raw));
+  const hi = doneHist.findLastIndex ? doneHist.findLastIndex(x => x.doneLine === item.doneLine && x.raw === item.raw) : doneHist.map(x => x.doneLine).lastIndexOf(item.doneLine);
+  if (hi >= 0) { doneHist.splice(hi, 1); saveDoneHist(); }
+  changed();
+  toast(`↩ กู้คืนกลับ ${fileOf(item.file).label} แล้ว`);
+}
+function restoreTask(t) {
+  const hi = doneHist.map(x => x.doneLine).lastIndexOf(t.raw);
+  const rec = hi >= 0 ? doneHist.splice(hi, 1)[0] : null;
+  if (rec) saveDoneHist();
+  if (lastDone && lastDone.doneLine === t.raw) lastDone = null;
+  const targetFile = rec && fileOf(rec.file) ? rec.file : 'inbox';
+  const line = rec ? rec.raw : fmtTask({ title: t.title, due: '', pri: 'กลาง', person: '', remind: '', note: '' });
+  removeAt(t);
+  mutate(targetFile, L => insertLine(L, fileOf(targetFile).heading, line));
+  changed();
+  toast(`↩ กู้คืนกลับ ${fileOf(targetFile).label} แล้ว`);
 }
 function deleteTask(t) { removeAt(t); changed(); }
 
@@ -147,12 +179,12 @@ function taskCard(t, showCat) {
     ? `<span class="tag green">✅ ${esc(t.done || '')}</span>`
     : `${dateTag(t)}<span class="tag ${pc}">⚡ ${t.pri}</span>${t.person ? `<span class="tag">👤 ${esc(t.person)}</span>` : ''}${t.remind ? `<span class="tag amber">⏰ ${esc(remindLabel(t.remind))}</span>` : ''}${showCat ? `<span class="tag blue">${fileOf(t.file).icon} ${fileOf(t.file).label}</span>` : ''}`;
   return `<div class="task p-${isDone ? '' : t.pri} ${late ? 'late' : ''}">
-    <button class="chk ${isDone ? 'on' : ''}" ${isDone ? '' : `data-act="done" data-id="${t.file}:${t.idx}"`} aria-label="เสร็จ">✓</button>
+    <button class="chk ${isDone ? 'on' : ''}" data-act="${isDone ? 'restore' : 'done'}" data-id="${t.file}:${t.idx}" aria-label="${isDone ? 'กู้คืนงาน' : 'เสร็จ'}" title="${isDone ? 'กดเพื่อกู้คืนงาน' : 'ทำงานนี้เสร็จแล้ว'}">✓</button>
     <div class="tbody" ${isDone ? '' : `data-act="edit" data-id="${t.file}:${t.idx}"`}>
       <div class="ttl">${esc(t.title)}</div><div class="meta">${meta}</div>
       ${t.note ? `<div class="note">📝 ${esc(t.note)}</div>` : ''}
     </div>
-    ${isDone ? `<button class="del" data-act="del" data-id="${t.file}:${t.idx}" aria-label="ลบ">🗑</button>` : ''}
+    ${isDone ? `<button class="del" data-act="restore" data-id="${t.file}:${t.idx}" aria-label="กู้คืน" title="กู้คืนงาน">↩</button><button class="del" data-act="del" data-id="${t.file}:${t.idx}" aria-label="ลบ">🗑</button>` : ''}
   </div>`;
 }
 const section = (cls, title, arr, showCat = true) => arr.length
@@ -373,9 +405,17 @@ function updateStatus() {
   $('#sideStatus').innerHTML = `<span class="chip ${cls}">${esc(txt)}</span>`;
   $('#syncBtn').classList.toggle('spin', syncing);
 }
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+function toast(msg, opt) {
+  const t = $('#toast');
+  if (opt && opt.label) {
+    t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-btn" data-act="${esc(opt.act)}">${esc(opt.label)}</button>`;
+    t.className = 'show act';
+  } else {
+    t.textContent = msg;
+    t.className = 'show';
+  }
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show', 'act'), (opt && opt.ms) || 2600);
 }
 function applyTheme() {
   const dark = settings.theme === 'dark' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -564,6 +604,8 @@ document.addEventListener('click', async e => {
     }
     case 'edit': openForm(findTask(id)); break;
     case 'done': { const t = findTask(id); if (t) completeTask(t); break; }
+    case 'undoDone': undoLastDone(); break;
+    case 'restore': { const t = findTask(id); if (t) restoreTask(t); break; }
     case 'del': { const t = findTask(id); if (t && confirm('ลบรายการนี้?')) deleteTask(t); break; }
     case 'formDel': { const t = findTask($('#form').dataset.id); if (t && confirm('ลบงานนี้?')) { deleteTask(t); closeModal(); } break; }
     case 'openRem': openRemPopup(); break;
