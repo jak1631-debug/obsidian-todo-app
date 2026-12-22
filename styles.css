@@ -55,10 +55,12 @@ h1,h2,h3{margin:0}
 .empty b{display:block;font-size:2rem}
 .del{color:var(--muted);font-size:1rem;padding:0 4px}
 
-.grpbar{display:flex;gap:8px;margin-bottom:10px}
-.grp{flex:1;padding:8px 12px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);font-size:.88rem;font-weight:500;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-.grp small{opacity:.8;font-size:.78rem;background:var(--gray-soft);padding:0 7px;border-radius:99px}
+.grpbar{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.grpbar::-webkit-scrollbar{display:none}
+.grp{flex:1 0 auto;padding:8px 10px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);font-size:.85rem;font-weight:500;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.grp small{opacity:.8;font-size:.76rem;background:var(--gray-soft);padding:0 6px;border-radius:99px}
 .grp.on{background:var(--accent);color:#fff}
+.grp.meet.on{background:var(--purple);color:#fff}
 .grp.life.on{background:var(--green);color:#fff}
 .grp.on small{background:rgba(255,255,255,.22);color:#fff}
 .scopebar{background:var(--card);padding:4px;border-radius:12px;box-shadow:var(--shadow);margin-bottom:6px;gap:4px}

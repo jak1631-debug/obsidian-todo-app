@@ -156,10 +156,13 @@ const section = (cls, title, arr, showCat = true) => arr.length
 const byDue = (a, b) => (a.due || '').localeCompare(b.due || '') || PRI.indexOf(a.pri) - PRI.indexOf(b.pri);
 const empty = (icon, msg) => `<div class="empty"><b>${icon}</b>${msg}</div>`;
 
+const inGroup = (t, g) => g === 'all' ? true : g === 'life' ? t.file === 'life' : g === 'meet' ? t.file === 'meet' : t.file !== 'life' && t.file !== 'meet';
+
 function viewToday() {
-  const workCnt = allActive().filter(t => t.file !== 'life').length;
-  const lifeCnt = allActive().filter(t => t.file === 'life').length;
-  const scoped = allActive().filter(t => todayGroup === 'life' ? t.file === 'life' : t.file !== 'life');
+  const workCnt = allActive().filter(t => inGroup(t, 'work')).length;
+  const meetCnt = allActive().filter(t => inGroup(t, 'meet')).length;
+  const lifeCnt = allActive().filter(t => inGroup(t, 'life')).length;
+  const scoped = allActive().filter(t => inGroup(t, todayGroup));
   const dated = scoped.filter(t => t.due);
   const late = dated.filter(t => diffDays(t.due) < 0).sort(byDue);
   const now = dated.filter(t => diffDays(t.due) === 0).sort(byDue);
@@ -169,6 +172,7 @@ function viewToday() {
 
   let h = `<div class="grpbar">
     <button class="grp ${todayGroup === 'work' ? 'on' : ''}" data-act="tgrp" data-id="work">💼 งาน <small>${workCnt}</small></button>
+    <button class="grp meet ${todayGroup === 'meet' ? 'on' : ''}" data-act="tgrp" data-id="meet">👥 ประชุม <small>${meetCnt}</small></button>
     <button class="grp life ${todayGroup === 'life' ? 'on' : ''}" data-act="tgrp" data-id="life">🌿 ส่วนตัวและสวน <small>${lifeCnt}</small></button>
   </div>
   <div class="seg scopebar">
@@ -180,7 +184,7 @@ function viewToday() {
   let body = '';
   if (todayScope === 'today') {
     body = section('red', '⚠️ เลยกำหนด', late) + section('blue', '📅 วันนี้', now);
-    if (!body) body = empty('🎉', todayGroup === 'life' ? 'ไม่มีงานส่วนตัวและสวนวันนี้' : 'ไม่มีงานเลยกำหนดหรือวันนี้');
+    if (!body) body = empty('🎉', todayGroup === 'life' ? 'ไม่มีงานส่วนตัวและสวนวันนี้' : todayGroup === 'meet' ? 'ไม่มีงานประชุมวันนี้' : 'ไม่มีงานเลยกำหนดหรือวันนี้');
     const rest = future.length + noDate.length;
     if (rest) body += `<p class="hint">ยังมีงานถัดไป/ไม่มีกำหนดอีก ${rest} รายการ (เลือก Week หรือ All เพื่อดูเพิ่ม)</p>`;
   } else if (todayScope === 'week') {
@@ -205,7 +209,7 @@ function viewCalendar() {
   const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
   const td = today();
 
-  const tasks = allActive().filter(t => t.due && (calGroup === 'all' ? true : calGroup === 'life' ? t.file === 'life' : t.file !== 'life'));
+  const tasks = allActive().filter(t => t.due && inGroup(t, calGroup));
   const byDay = {};
   tasks.forEach(t => { (byDay[t.due] = byDay[t.due] || []).push(t); });
   Object.values(byDay).forEach(arr => arr.sort(byDue));
@@ -234,6 +238,7 @@ function viewCalendar() {
   <div class="grpbar cal-grp">
     <button class="grp ${calGroup === 'all' ? 'on' : ''}" data-act="calgrp" data-id="all">ทั้งหมด</button>
     <button class="grp ${calGroup === 'work' ? 'on' : ''}" data-act="calgrp" data-id="work">💼 งาน</button>
+    <button class="grp meet ${calGroup === 'meet' ? 'on' : ''}" data-act="calgrp" data-id="meet">👥 ประชุม</button>
     <button class="grp life ${calGroup === 'life' ? 'on' : ''}" data-act="calgrp" data-id="life">🌿 ส่วนตัวและสวน</button>
   </div>
   <div class="cal-card">
@@ -528,10 +533,11 @@ document.addEventListener('click', async e => {
     case 'caltoday': { const d = new Date(); calYm = { y: d.getFullYear(), m: d.getMonth() }; calSel = today(); render(); break; }
     case 'calday': { calSel = id; const [yy, mm] = id.split('-').map(Number); calYm = { y: yy, m: mm - 1 }; render(); break; }
     case 'calgrp': calGroup = id; render(); break;
-    case 'caladd': openForm(null, calGroup === 'life' ? 'life' : 'inbox', calSel); break;
+    case 'caladd': openForm(null, calGroup === 'life' ? 'life' : calGroup === 'meet' ? 'meet' : 'inbox', calSel); break;
     case 'cat': catKey = id; render(); break;
     case 'quick': {
-      const defCat = view === 'cats' && catKey !== 'done' ? catKey : (view === 'today' && todayGroup === 'life') || (view === 'cal' && calGroup === 'life') ? 'life' : 'inbox';
+      const g = view === 'today' ? todayGroup : view === 'cal' ? calGroup : '';
+      const defCat = view === 'cats' && catKey !== 'done' ? catKey : g === 'life' ? 'life' : g === 'meet' ? 'meet' : 'inbox';
       openForm(null, defCat, view === 'cal' ? calSel : '');
       break;
     }
