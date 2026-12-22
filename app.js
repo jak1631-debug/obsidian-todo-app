@@ -30,7 +30,11 @@ const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return 
 
 /* ---------- state ---------- */
 const load = (k, def) => { try { return Object.assign(def, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return def; } };
-let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-2.5-flash', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '' });
+let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-3.5-flash-lite', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '' });
+if (settings.aiProvider !== 'openai' && (!settings.aiModel || settings.aiModel === 'gemini-2.5-flash')) {
+  settings.aiModel = 'gemini-3.5-flash-lite';
+  localStorage.setItem('todo.settings', JSON.stringify(settings));
+}
 let store = load('todo.files', {});
 const defaultText = f => f.heading ? `## ${f.heading}\n` : `# ${f.label}\n`;
 FILES.forEach(f => { if (!store[f.key]) store[f.key] = { text: defaultText(f), sha: null, base: '', dirty: false }; });
@@ -296,7 +300,7 @@ function viewSettings() {
       <div class="quick wrap"><button type="button" class="btn sm sec2" data-act="aiPreset" data-id="openrouter">OpenRouter</button><button type="button" class="btn sm sec2" data-act="aiPreset" data-id="groq">Groq</button><button type="button" class="btn sm sec2" data-act="aiPreset" data-id="github">GitHub Models</button></div>
     </div>
     <label class="f">ชื่อ Model</label>
-    <input type="text" id="s_aiModel" value="${esc(s.aiModel || 'gemini-2.5-flash')}" placeholder="gemini-2.5-flash" autocapitalize="off" autocorrect="off">
+    <input type="text" id="s_aiModel" value="${esc(s.aiModel || 'gemini-3.5-flash-lite')}" placeholder="gemini-3.5-flash-lite" autocapitalize="off" autocorrect="off">
     <label class="f">AI API Key</label>
     <input type="password" id="s_aiKey" value="${esc(s.aiKey || '')}" placeholder="AIza... หรือ sk-..." autocomplete="off" autocapitalize="off">
     <p class="hint">API Key เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • รองรับเปลี่ยนรุ่น/ผู้ให้บริการได้ตลอดเวลา</p>
@@ -577,7 +581,7 @@ document.addEventListener('click', async e => {
     case 'saveAi':
       Object.assign(settings, {
         aiProvider: $('#s_aiProvider').value,
-        aiModel: $('#s_aiModel').value.trim() || 'gemini-2.5-flash',
+        aiModel: $('#s_aiModel').value.trim() || 'gemini-3.5-flash-lite',
         aiUrl: ($('#s_aiUrl')?.value || '').trim(),
         aiKey: $('#s_aiKey').value.trim(),
       });
@@ -616,7 +620,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 's_aiProvider') {
     const isOai = e.target.value === 'openai';
     $('#aiUrlWrap').style.display = isOai ? '' : 'none';
-    if (!isOai && !$('#s_aiModel').value.includes('gemini')) $('#s_aiModel').value = 'gemini-2.5-flash';
+    if (!isOai && !$('#s_aiModel').value.includes('gemini')) $('#s_aiModel').value = 'gemini-3.5-flash-lite';
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#rmodal').classList.contains('open') ? closeRem() : closeModal(); } });

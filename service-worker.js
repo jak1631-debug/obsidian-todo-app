@@ -1,5 +1,5 @@
 importScripts('config.js');
-const CACHE = 'todo-sync-v10';
+const CACHE = 'todo-sync-v11';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'ai.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

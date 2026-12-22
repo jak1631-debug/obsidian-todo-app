@@ -56,7 +56,7 @@ function renderAiThumbs() {
 function openAiCapture(reset = true) {
   if (reset) { aiImgs = []; aiRawText = ''; aiDrafts = []; }
   const hasKey = !!(settings.aiKey || '').trim();
-  const modelLabel = `${settings.aiProvider === 'openai' ? 'OpenAI-compatible' : 'Gemini'} • ${settings.aiModel || 'gemini-2.5-flash'}`;
+  const modelLabel = `${settings.aiProvider === 'openai' ? 'OpenAI-compatible' : 'Gemini'} • ${settings.aiModel || 'gemini-3.5-flash-lite'}`;
   $('#modal').innerHTML = `<div class="sheet ai-sheet" id="aiBox">
     <div class="ai-head"><h2>✨ AI จดงานด่วน</h2><span class="chip">${esc(modelLabel)}</span></div>
     ${!hasKey ? `<p class="hint" style="color:var(--red);margin-top:0">⚠️ ยังไม่ได้ใส่ AI API Key — <button type="button" class="link-btn" data-act="goAiSet">ไปตั้งค่าตอนนี้</button></p>` : ''}
@@ -145,7 +145,7 @@ function parseAiJson(raw) {
 }
 
 async function callGemini(text, imgs) {
-  const model = (settings.aiModel || 'gemini-2.5-flash').trim();
+  const model = (settings.aiModel || 'gemini-3.5-flash-lite').trim();
   const key = settings.aiKey.trim();
   const parts = [];
   if (text) parts.push({ text });
