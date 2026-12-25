@@ -176,14 +176,16 @@ function taskCard(t, showCat) {
   const isDone = t.file === 'done';
   const late = !isDone && t.due && diffDays(t.due) < 0;
   const pc = { 'สูง': 'red', 'กลาง': 'amber', 'ต่ำ': 'green' }[t.pri];
+  const jaLinked = !isDone && /\[JobAssig(?::[0-9a-f-]+)?\]/i.test(t.note || '');
+  const cleanNote = jaLinked ? (t.note || '').replace(/\s*\[JobAssig(?::[0-9a-f-]+)?\]/gi, '').trim() : t.note;
   const meta = isDone
     ? `<span class="tag green">✅ ${esc(t.done || '')}</span>`
-    : `${dateTag(t)}<span class="tag ${pc}">⚡ ${t.pri}</span>${t.person ? `<span class="tag">👤 ${esc(t.person)}</span>` : ''}${t.remind ? `<span class="tag amber">⏰ ${esc(remindLabel(t.remind))}</span>` : ''}${showCat ? `<span class="tag blue">${fileOf(t.file).icon} ${fileOf(t.file).label}</span>` : ''}`;
+    : `${dateTag(t)}<span class="tag ${pc}">⚡ ${t.pri}</span>${t.person ? `<span class="tag">👤 ${esc(t.person)}</span>` : ''}${t.remind ? `<span class="tag amber">⏰ ${esc(remindLabel(t.remind))}</span>` : ''}${showCat ? `<span class="tag blue">${fileOf(t.file).icon} ${fileOf(t.file).label}</span>` : ''}${jaLinked ? `<span class="tag blue">📤 JobAssig</span>` : ''}`;
   return `<div class="task p-${isDone ? '' : t.pri} ${late ? 'late' : ''}">
     <button class="chk ${isDone ? 'on' : ''}" data-act="${isDone ? 'restore' : 'done'}" data-id="${t.file}:${t.idx}" aria-label="${isDone ? 'กู้คืนงาน' : 'เสร็จ'}" title="${isDone ? 'กดเพื่อกู้คืนงาน' : 'ทำงานนี้เสร็จแล้ว'}">✓</button>
     <div class="tbody" ${isDone ? '' : `data-act="edit" data-id="${t.file}:${t.idx}"`}>
       <div class="ttl">${esc(t.title)}</div><div class="meta">${meta}</div>
-      ${t.note ? `<div class="note">📝 ${esc(t.note)}</div>` : ''}
+      ${cleanNote ? `<div class="note">📝 ${esc(cleanNote)}</div>` : ''}
     </div>
     ${isDone ? `<button class="del" data-act="restore" data-id="${t.file}:${t.idx}" aria-label="กู้คืน" title="กู้คืนงาน">↩</button><button class="del" data-act="del" data-id="${t.file}:${t.idx}" aria-label="ลบ">🗑</button>` : ''}
   </div>`;
@@ -450,7 +452,7 @@ function openForm(t, defCat, defDue) {
     <div class="rem-row"><span class="f">การแจ้งเตือนบนมือถือ</span><button type="button" class="rem-btn" id="remBtn" data-act="openRem"></button></div>
     <label class="f">ผู้เกี่ยวข้อง</label><input type="text" id="f_person" value="${esc(d.person)}" placeholder="ชื่อคน/หน่วยงาน (ถ้ามี)">
     <label class="f">หมายเหตุ</label><textarea id="f_note">${esc(d.note)}</textarea>
-    ${t ? '<div class="acts" style="margin-top:12px"><button type="button" class="btn sec2" id="jaSendBtn" data-act="sendJa">📤 ส่งไป JobAssig</button></div>' : ''}
+    ${t ? `<div class="acts" style="margin-top:12px"><button type="button" class="btn sec2" id="jaSendBtn" data-act="sendJa">${/\[JobAssig(?::[0-9a-f-]+)?\]/i.test(d.note || '') ? '🔄 อัปเดตไป JobAssig' : '📤 ส่งไป JobAssig'}</button></div>` : ''}
     <div class="acts">${t ? '<button type="button" class="btn danger" data-act="formDel">ลบ</button>' : ''}<button type="button" class="btn sec2" data-act="close">ยกเลิก</button><button class="btn">บันทึก</button></div>
   </form>`;
   $('#modal').classList.add('open');
@@ -463,6 +465,7 @@ function openForm(t, defCat, defDue) {
     const key = $('#f_cat').value;
     t ? editTask(t, key, data) : addTask(key, data);
     closeModal(); toast('บันทึกแล้ว');
+    if (t && typeof syncEditedTaskToJobAssign === 'function') syncEditedTaskToJobAssign(t, key, data);
   };
   form.onclick = e => { const b = e.target.closest('[data-set]'); if (b) $('#f_due').value = b.dataset.set; };
   form.dataset.id = t ? `${t.file}:${t.idx}` : '';
