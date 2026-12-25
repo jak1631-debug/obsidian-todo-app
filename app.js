@@ -30,7 +30,8 @@ const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return 
 
 /* ---------- state ---------- */
 const load = (k, def) => { try { return Object.assign(def, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return def; } };
-let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-3.5-flash-lite', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '', jaUrl: '', jaKey: '' });
+let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-3.5-flash-lite', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '', jaUrl: 'https://jobassign-obsidian.vercel.app', jaKey: '' });
+if (!settings.jaUrl) { settings.jaUrl = 'https://jobassign-obsidian.vercel.app'; localStorage.setItem('todo.settings', JSON.stringify(settings)); }
 if (settings.aiProvider !== 'openai' && (!settings.aiModel || settings.aiModel === 'gemini-2.5-flash')) {
   settings.aiModel = 'gemini-3.5-flash-lite';
   localStorage.setItem('todo.settings', JSON.stringify(settings));
