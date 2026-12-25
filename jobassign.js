@@ -113,7 +113,9 @@ async function submitToJobAssign(t, formData, payload, mode = 'create', existing
   });
   markTaskSentToJobAssign(t, formData, res.id, res.assignees || []);
   closeModal();
-  toast(`✅ ส่งไป JobAssig ให้ ${(res.assignees || []).join(', ')} แล้ว`);
+  toast(res.duplicate
+    ? `ℹ️ งานนี้มีอยู่ใน JobAssig แล้ว — อัปเดตงานเดิมแทน (ไม่สร้างซ้ำ)`
+    : `✅ ส่งไป JobAssig ให้ ${(res.assignees || []).join(', ')} แล้ว`);
 }
 
 function openJaPicker(t, formData, meta, reason, preSelectedIds, mode = 'create', existingId = null, oldTitle = '') {
