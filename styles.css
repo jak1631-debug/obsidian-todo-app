@@ -146,6 +146,12 @@ textarea{resize:vertical;min-height:70px}
 .ai-chk{width:20px;height:20px;flex:none;accent-color:var(--accent)}
 .ai-rev-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .ai-rev-card input[type=text],.ai-rev-card input[type=date],.ai-rev-card input[type=datetime-local],.ai-rev-card select{padding:7px 9px;font-size:.85rem;background:var(--card)}
+.ja-pop{max-width:420px;max-height:88dvh;overflow:auto}
+.ja-members{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.ja-mem{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;background:var(--card);cursor:pointer;font-size:.9rem}
+.ja-mem input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.ja-mem span{flex:1}
+.ja-mem small{font-size:.72rem;padding:1px 7px;border-radius:99px;background:var(--gray-soft);color:var(--muted)}
 .hint{font-size:.78rem;color:var(--muted);margin-top:6px}
 .fileRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:.9rem}
 .fileRow:first-of-type{border-top:0}.fileRow span{flex:1}

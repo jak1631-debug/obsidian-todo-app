@@ -30,7 +30,7 @@ const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return 
 
 /* ---------- state ---------- */
 const load = (k, def) => { try { return Object.assign(def, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return def; } };
-let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-3.5-flash-lite', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '' });
+let settings = load('todo.settings', { repo: 'jak1631-debug/Obsidian', branch: 'main', folder: 'ToDo', token: '', theme: 'auto', aiProvider: 'gemini', aiModel: 'gemini-3.5-flash-lite', aiUrl: 'https://openrouter.ai/api/v1/chat/completions', aiKey: '', jaUrl: '', jaKey: '' });
 if (settings.aiProvider !== 'openai' && (!settings.aiModel || settings.aiModel === 'gemini-2.5-flash')) {
   settings.aiModel = 'gemini-3.5-flash-lite';
   localStorage.setItem('todo.settings', JSON.stringify(settings));
@@ -337,6 +337,14 @@ function viewSettings() {
     <input type="password" id="s_aiKey" value="${esc(s.aiKey || '')}" placeholder="AIza... หรือ sk-..." autocomplete="off" autocapitalize="off">
     <p class="hint">API Key เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • รองรับเปลี่ยนรุ่น/ผู้ให้บริการได้ตลอดเวลา</p>
     <div class="acts"><button class="btn" data-act="saveAi">บันทึกตั้งค่า AI</button></div></div>
+  <div class="card"><h3>📤 เชื่อมต่อ JobAssig_Obsidian</h3>
+    <label class="f">URL เว็บ JobAssig</label>
+    <input type="text" id="s_jaUrl" value="${esc(s.jaUrl || '')}" placeholder="https://jobassign-obsidian.vercel.app" autocapitalize="off" autocorrect="off">
+    <label class="f">External API Key (ค่าเดียวกับ EXTERNAL_API_KEY ใน Vercel)</label>
+    <input type="password" id="s_jaKey" value="${esc(s.jaKey || '')}" placeholder="คีย์ลับสำหรับส่งงานเข้า JobAssig" autocomplete="off" autocapitalize="off">
+    <p class="hint">เก็บใน localStorage ของอุปกรณ์นี้เท่านั้น • ส่งงานจากหน้าแก้ไขงานไปมอบหมายใน JobAssig ได้ทันที</p>
+    <div class="acts"><button class="btn" data-act="saveJa">บันทึก</button><button class="btn sec2" data-act="testJa">ทดสอบเชื่อมต่อ</button></div>
+    <p class="hint" id="jaTestMsg"></p></div>
   <div class="card"><h3>🔔 การแจ้งเตือน</h3>
     <p class="hint" style="margin-top:0" id="pushState">${pushStateText()}</p>
     <div class="acts"><button class="btn" data-act="pushOn">เปิดการแจ้งเตือน</button><button class="btn sec2" data-act="pushTest">ส่งทดสอบ</button></div>
@@ -441,6 +449,7 @@ function openForm(t, defCat, defDue) {
     <div class="rem-row"><span class="f">การแจ้งเตือนบนมือถือ</span><button type="button" class="rem-btn" id="remBtn" data-act="openRem"></button></div>
     <label class="f">ผู้เกี่ยวข้อง</label><input type="text" id="f_person" value="${esc(d.person)}" placeholder="ชื่อคน/หน่วยงาน (ถ้ามี)">
     <label class="f">หมายเหตุ</label><textarea id="f_note">${esc(d.note)}</textarea>
+    ${t ? '<div class="acts" style="margin-top:12px"><button type="button" class="btn sec2" id="jaSendBtn" data-act="sendJa">📤 ส่งไป JobAssig</button></div>' : ''}
     <div class="acts">${t ? '<button type="button" class="btn danger" data-act="formDel">ลบ</button>' : ''}<button type="button" class="btn sec2" data-act="close">ยกเลิก</button><button class="btn">บันทึก</button></div>
   </form>`;
   $('#modal').classList.add('open');
@@ -619,6 +628,21 @@ document.addEventListener('click', async e => {
       const p = AI_PRESETS[id];
       if (p) { $('#s_aiUrl').value = p.url; $('#s_aiModel').value = p.model; toast(`ตั้งค่า ${id} แล้ว อย่าลืมกดบันทึก`); }
       break;
+    }
+    case 'sendJa': sendFormTaskToJobAssign(); break;
+    case 'saveJa':
+      Object.assign(settings, { jaUrl: ($('#s_jaUrl')?.value || '').trim().replace(/\/+$/, ''), jaKey: ($('#s_jaKey')?.value || '').trim() });
+      saveSettings(); toast('บันทึกตั้งค่า JobAssig แล้ว'); break;
+    case 'testJa': {
+      const msg = $('#jaTestMsg'); msg.textContent = 'กำลังทดสอบ…';
+      const tmp = { jaUrl: settings.jaUrl, jaKey: settings.jaKey };
+      settings.jaUrl = ($('#s_jaUrl')?.value || '').trim().replace(/\/+$/, '');
+      settings.jaKey = ($('#s_jaKey')?.value || '').trim();
+      try {
+        const j = await jaFetch('/api/external/tasks', { method: 'GET' });
+        msg.textContent = `✅ เชื่อมต่อได้: พบพนักงาน ${(j.members || []).length} คน, หมวดหมู่ ${(j.categories || []).length} หมวด`;
+      } catch (err) { msg.textContent = '❌ ' + err.message; }
+      Object.assign(settings, tmp); break;
     }
     case 'saveAi':
       Object.assign(settings, {
